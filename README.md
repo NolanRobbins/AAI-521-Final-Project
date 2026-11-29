@@ -24,10 +24,10 @@ Photos Back to Life*.
 | Synthetic degradation pipeline | ✅ `restoration.data.degradations` |
 | Curation + leakage-safe splits | ✅ 7,163 kept → 5,731 / 716 / 716 train/val/test (`docs/decisions.md` D7, D9) |
 | Fine-tuning framework (4 tasks, resumable, Colab-ready) | ✅ `scripts/train.py`, `configs/train/*.yaml` |
-| Full fine-tuning runs | ⏳ running (RTX 5060 Ti) |
-| Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py` · results ⏳ |
+| Full fine-tuning runs | ✅ all 4 (RTX 5060 Ti); inpaint LoRA kept at step 0 (`docs/decisions.md` D11) |
+| Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py` · test results in notebook 03 |
 | Restoration pipeline + Flask web app (mask brush, before/after, user feedback) | ✅ `python -m restoration.webapp` |
-| Submission notebooks | ✅ 01 (executed) · 02, 04 built · 03 after evaluation |
+| Submission notebooks | ✅ 01, 03 (executed) · 02, 04 built |
 
 ## Data
 
@@ -100,6 +100,7 @@ python scripts/pack_dataset.py             # one tar for Google Drive / Colab
 python scripts/train.py --config configs/train/denoise.yaml           # also: super_resolution, colorize, inpaint
 python scripts/train.py --config configs/train/denoise.yaml --max-steps 150 --train-limit 64     --val-limit 16 --run-name smoke                                     # quick sanity run
 python scripts/evaluate.py                 # test split -> outputs/eval/<task>.csv
+python scripts/evaluate.py --limit 8 --inpaint-limit 8 --examples 8 --out-dir $AAI521_DATA_ROOT/outputs/eval_examples
 python -m restoration.webapp               # http://127.0.0.1:5000
 ```
 

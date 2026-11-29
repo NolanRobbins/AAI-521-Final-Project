@@ -14,6 +14,7 @@ very differently on thin scratches vs large holes.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import torch
+from PIL import Image
 
 from restoration.data import degradations as deg
 from restoration.evaluation import baselines, metrics
@@ -117,17 +119,79 @@ def score(pred: FloatImage, item: TestItem, task: str, device: torch.device) -> 
     return row
 
 
+def slugify(name: str) -> str:
+    """Filesystem-safe directory name for a method label, e.g. ``swin2sr_fine_tuned``."""
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+def _write_png(img: np.ndarray, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = img.astype(np.uint8) * 255 if img.dtype == bool else deg.to_uint8(img)
+    Image.fromarray(data).save(path)
+
+
+def save_example(
+    examples_dir: Path, task: str, method: str, item: TestItem, pred: FloatImage
+) -> None:
+    """Write ``pred`` (and the item's input/target/mask, once) as PNGs for qualitative figures.
+
+    Layout: ``examples_dir/<task>/<slug(method)>/<index>.png`` plus ``_input``, ``_target``
+    and ``_mask`` directories, so a notebook can rebuild comparison grids without a GPU.
+    """
+    root = examples_dir / task
+    name = f"{item.index:04d}.png"
+    refs: dict[str, np.ndarray | None] = {
+        "_input": item.inp,
+        "_target": item.target,
+        "_mask": item.mask,
+    }
+    for sub, img in refs.items():
+        if img is not None and not (root / sub / name).exists():
+            _write_png(img, root / sub / name)
+    _write_png(pred, root / slugify(method) / name)
+
+
+def load_examples(examples_dir: Path, task: str) -> dict[str, dict[int, FloatImage]]:
+    """Inverse of :func:`save_example`: ``{method_slug: {image_index: image}}``."""
+    out: dict[str, dict[int, FloatImage]] = {}
+    for sub in sorted(p for p in (examples_dir / task).iterdir() if p.is_dir()):
+        out[sub.name] = {
+            int(f.stem): deg.to_float(np.asarray(Image.open(f))) for f in sorted(sub.glob("*.png"))
+        }
+    return out
+
+
 def evaluate_task(
-    task: str, items: list[TestItem], methods: dict[str, Method], device: torch.device
+    task: str,
+    items: list[TestItem],
+    methods: dict[str, Method],
+    device: torch.device,
+    examples_dir: Path | None = None,
+    n_examples: int = 0,
 ) -> pd.DataFrame:
-    """Score every method on every item; one row per (method, image)."""
+    """Score every method on every item; one row per (method, image).
+
+    Args:
+        task: Task name (selects the extra metrics).
+        items: Fixed test pairs, shared by every method.
+        methods: Label -> callable mapping a sample dict to a prediction.
+        device: Device for metric computation.
+        examples_dir: If given, the first ``n_examples`` predictions per method are saved
+            there as PNGs (see :func:`save_example`).
+        n_examples: Number of predictions per method to save.
+
+    Returns:
+        Per-image metrics.
+    """
     rows = []
     for name, method in methods.items():
         start = time.perf_counter()
-        for item in items:
+        for k, item in enumerate(items):
             sample = {"inp": item.inp, "mask": item.mask, "index": item.index}
             pred = method(sample)
             assert pred.shape == item.target.shape, f"{name}: {pred.shape} vs {item.target.shape}"
+            if examples_dir is not None and k < n_examples:
+                save_example(examples_dir, task, name, item, pred)
             row: dict[str, Any] = {
                 "task": task,
                 "method": name,
@@ -170,6 +234,84 @@ def summarise(frame: pd.DataFrame, metric_cols: list[str] | None = None) -> pd.D
     order = list(dict.fromkeys(frame["method"]))
     grouped = frame.groupby("method")[cols + ["seconds_per_image"]].agg(["mean", "std"])
     return grouped.loc[order]
+
+
+def method_family(name: str) -> str:
+    """``baseline``, ``zero_shot`` or ``fine_tuned`` from a method label."""
+    if "fine-tuned" in name:
+        return "fine_tuned"
+    if "zero-shot" in name:
+        return "zero_shot"
+    return "baseline"
+
+
+def mean_ci_table(
+    frame: pd.DataFrame, metrics: list[str], n_boot: int = 2000, seed: int = 0
+) -> pd.DataFrame:
+    """Per-method mean with a percentile-bootstrap 95 % CI, in long format.
+
+    Args:
+        frame: Per-image results from :func:`evaluate_task`.
+        metrics: Metric columns to summarise.
+        n_boot: Bootstrap resamples.
+        seed: Resampling seed.
+
+    Returns:
+        Columns ``method, family, metric, mean, lo, hi, n``; methods in first-seen order.
+    """
+    rng = np.random.default_rng(seed)
+    rows = []
+    for method in dict.fromkeys(frame["method"]):
+        sub = frame[frame["method"] == method]
+        for metric in metrics:
+            values = sub[metric].dropna().to_numpy()
+            if len(values) == 0:
+                continue
+            boots = rng.choice(values, size=(n_boot, len(values)), replace=True).mean(axis=1)
+            rows.append(
+                {
+                    "method": method,
+                    "family": method_family(method),
+                    "metric": metric,
+                    "mean": float(values.mean()),
+                    "lo": float(np.percentile(boots, 2.5)),
+                    "hi": float(np.percentile(boots, 97.5)),
+                    "n": len(values),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def paired_table(
+    frame: pd.DataFrame, pairs: list[tuple[str, str]], metrics: list[str], n_boot: int = 2000
+) -> pd.DataFrame:
+    """Paired-bootstrap differences ``a - b`` for each (a, b) pair and metric.
+
+    ``improves`` is True when the whole CI lies on the "better" side (above 0 for PSNR-like
+    metrics, below 0 for those in :data:`LOWER_IS_BETTER`), i.e. the improvement is
+    significant at the 5 % level; False when it lies on the worse side; None otherwise.
+    """
+    rows = []
+    for a, b in pairs:
+        for metric in metrics:
+            if metric not in frame or frame.loc[frame["method"] == a, metric].isna().all():
+                continue
+            mean, lo, hi = paired_bootstrap(frame, metric, a, b, n_boot=n_boot)
+            sign = -1.0 if metric in LOWER_IS_BETTER else 1.0
+            lo_s, hi_s = sorted((sign * lo, sign * hi))
+            verdict: bool | None = True if lo_s > 0 else False if hi_s < 0 else None
+            rows.append(
+                {
+                    "a": a,
+                    "b": b,
+                    "metric": metric,
+                    "diff": mean,
+                    "lo": lo,
+                    "hi": hi,
+                    "improves": verdict,
+                }
+            )
+    return pd.DataFrame(rows)
 
 
 def classical_methods(task: str) -> dict[str, Method]:
