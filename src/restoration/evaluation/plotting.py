@@ -124,6 +124,8 @@ def plot_training_run(
     import pandas as pd
 
     frame = pd.read_csv(metrics_csv)
+    # A resumed run re-logs the steps after its last checkpoint; keep the latest copy.
+    frame = frame.drop_duplicates(subset=["step", "kind"], keep="last")
     val = frame[frame["kind"].isin(["zero_shot", "val"])].sort_values("step")
     baseline = frame[frame["kind"].str.startswith("baseline")]
     train = frame[frame["kind"] == "train"]
