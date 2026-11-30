@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run Bringing Old Photos Back to Life (Wan et al., 2020) on the exported denoise_inpaint
-# inputs, on CPU, in its own venv outside this repo (decisions D12).
+# inputs, on CPU, in its own venv outside this repo (decisions D13).
 #
 # Runs BOPBtL's stage 1 only (scratch detection + global restoration), the same two
 # commands its run.py issues with --with_scratch. Stages 2-4 (face detection/enhancement)

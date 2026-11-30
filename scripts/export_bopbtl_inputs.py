@@ -1,4 +1,4 @@
-"""Export the ``denoise_inpaint`` test inputs as 8-bit PNGs for BOPBtL (decisions D12).
+"""Export the ``denoise_inpaint`` test inputs as 8-bit PNGs for BOPBtL (decisions D13).
 
 Writes ``$AAI521_DATA_ROOT/outputs/bopbtl/inputs/<index:04d>.png`` and ``manifest.csv``.
 Use the same ``--limit``/``--seed`` as ``evaluate.py --inpaint-limit``/``--seed``; the

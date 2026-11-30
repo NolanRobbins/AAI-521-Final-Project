@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -74,3 +76,70 @@ def test_paired_bootstrap_ci_contains_true_difference() -> None:
     mean, lo, hi = harness.paired_bootstrap(frame, "psnr", "a", "b")
     assert lo < 1.0 < hi and mean == pytest.approx(1.0, abs=0.1)
     assert hi - lo < 0.2  # pairing removes the large between-image variance
+
+
+def test_slugify_is_filesystem_safe() -> None:
+    assert harness.slugify("SD 1.5 inpaint + LoRA (fine-tuned)") == "sd_1_5_inpaint_lora_fine_tuned"
+
+
+def test_examples_round_trip(tmp_path: Path) -> None:
+    items = _items(4)
+    mask = np.zeros((32, 32), dtype=bool)
+    mask[:4] = True
+    items[0] = harness.TestItem(0, items[0].inp, items[0].target, mask, "procedural")
+    harness.evaluate_task(
+        "denoise",
+        items,
+        {"Identity (zero-shot)": lambda s: s["inp"]},
+        torch.device("cpu"),
+        examples_dir=tmp_path,
+        n_examples=2,
+    )
+    loaded = harness.load_examples(tmp_path, "denoise")
+    assert set(loaded) == {"_input", "_target", "_mask", "identity_zero_shot"}
+    assert sorted(loaded["identity_zero_shot"]) == [0, 1]  # only the first n_examples
+    assert list(loaded["_mask"]) == [0]
+    np.testing.assert_allclose(loaded["identity_zero_shot"][1], items[1].inp, atol=0.5 / 255 + 1e-6)
+
+
+def test_method_family_from_label() -> None:
+    assert harness.method_family("SCUNet (fine-tuned)") == "fine_tuned"
+    assert harness.method_family("pipeline (zero-shot)") == "zero_shot"
+    assert harness.method_family("OpenCV Telea") == "baseline"
+
+
+def _paired_frame() -> pd.DataFrame:
+    rng = np.random.default_rng(2)
+    base = rng.normal(30, 2, 100)
+    return pd.DataFrame(
+        {
+            "method": ["X (fine-tuned)"] * 100 + ["X (zero-shot)"] * 100,
+            "image": list(range(100)) * 2,
+            "psnr": np.concatenate([base + 0.5, base]),
+            "lpips": np.concatenate([np.full(100, 0.3), np.full(100, 0.2)]),
+        }
+    )
+
+
+def test_mean_ci_table_brackets_the_mean() -> None:
+    table = harness.mean_ci_table(_paired_frame(), ["psnr", "lpips"])
+    assert len(table) == 4 and list(table["method"].unique()) == ["X (fine-tuned)", "X (zero-shot)"]
+    assert (table["lo"] <= table["mean"]).all() and (table["mean"] <= table["hi"]).all()
+
+
+def test_paired_table_respects_metric_direction() -> None:
+    table = harness.paired_table(
+        _paired_frame(), [("X (fine-tuned)", "X (zero-shot)")], ["psnr", "lpips"]
+    ).set_index("metric")
+    assert table.loc["psnr", "improves"] == True  # noqa: E712  # +0.5 dB everywhere
+    assert table.loc["lpips", "improves"] == False  # noqa: E712  # +0.1 LPIPS is worse
+    assert table.loc["psnr", "diff"] == pytest.approx(0.5)
+
+
+def test_plot_method_intervals_draws_one_panel_per_metric() -> None:
+    from restoration.evaluation.plotting import plot_method_intervals
+
+    fig = plot_method_intervals(
+        harness.mean_ci_table(_paired_frame(), ["psnr", "lpips"]), ["psnr", "lpips"]
+    )
+    assert len(fig.axes) == 2

@@ -12,7 +12,7 @@ Key design decisions, with the evidence behind them. Newest last.
 | Super-res | **Swin2SR x4 real-world** (`caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr`) | Bicubic | Native to `transformers`. It was trained on BSRGAN real-world degradations, which are closer to old scans than bicubic-only models. |
 
 The comparison against Microsoft's *Bringing Old Photos Back to Life* (Wan et al., 2020)
-runs in its own environment and is scored on a dedicated `denoise_inpaint` task (D12).
+runs in its own environment and is scored on a dedicated `denoise_inpaint` task (D13).
 
 ## D2 — DOCUMERICA from Wikimedia Commons instead of Flickr
 
@@ -145,7 +145,31 @@ That is expected: smooth interpolation is mean-seeking, which PSNR rewards on th
 scratches. Inpainting is therefore evaluated **per hole-size bin** and with LPIPS, where
 generative fill should win on large holes.
 
-## D11 — Apple-silicon (MPS) support for local inference (2026-11-24)
+## D11 — Test-set results and the inpainting negative result (2026-11-29)
+
+Full runs (RTX 5060 Ti): SR 6,000, denoise 6,000 (resumed once from step 1500), colorize
+4,000, inpaint 3,000 steps. Test split, paired bootstrap 95 % CIs (notebook 03):
+
+| Task | Zero-shot → fine-tuned | Δ [95 % CI] |
+|---|---|---|
+| Denoise (200 img) | PSNR 34.18 → 35.64 | +1.46 [1.25, 1.68] dB |
+| Super-res ×4 (200) | PSNR 31.79 → 33.75 | +1.96 [1.71, 2.21] dB |
+| Colorize (200) | LPIPS 0.170 → 0.070 | −0.099 [−0.106, −0.093] |
+| Inpaint (100) | LPIPS 0.074 → 0.074 | 0 (step-0 LoRA selected) |
+| End to end (100) | LPIPS 0.611 → 0.489 | −0.122 [−0.136, −0.109] |
+
+* **Inpaint LoRA kept at step 0.** Validation LPIPS never improved on zero-shot
+  (0.0588 → 0.060–0.063), so selection kept the zero-initialised adapter, which is identical
+  to the pretrained model. We report this as a negative result rather than shipping a worse
+  checkpoint. Retry candidates: LR 2e-5 and ≥ 64 validation images (16 is too noisy for
+  ≈ 0.002 LPIPS differences).
+* **Big-LaMa > Telea > SD on fidelity**, with LaMa winning or tying in every
+  mask-type and hole-size stratum. SD beats Telea only perceptually, and only on large
+  holes and NVIDIA masks. SD stays the pipeline inpainter (generative, promptable;
+  see D1). A fidelity-first deployment should route thin damage to LaMa.
+* Example PNGs for the notebook figures: `evaluate.py --examples 8` → `outputs/eval_examples/`.
+
+## D12 — Apple-silicon (MPS) support for local inference (2026-11-24)
 
 `restoration.utils.device.default_device()` picks CUDA → MPS → CPU; `empty_cache()` and
 `synchronize()` dispatch to `torch.cuda` or `torch.mps`. Tested on an Apple M4 (24 GB),
@@ -170,7 +194,7 @@ load time):
 | Colorize (DDColor-L) | 0.3 | |
 | Super-res ×4 (Swin2SR) → 2048 px | 35 | 9 tiles; ≈ 2× faster than CPU |
 
-## D12 — BOPBtL baseline on a `denoise_inpaint` task (2026-11-25)
+## D13 — BOPBtL baseline on a `denoise_inpaint` task (2026-11-25)
 
 **Scope.** *Bringing Old Photos Back to Life* (Wan et al., 2020) removes grain and scratches
 but neither colorizes nor upscales, so it is compared only with our denoise + inpaint
