@@ -11,8 +11,8 @@ Key design decisions, with the evidence behind them. Newest last.
 | Colorize | **DDColor** ConvNeXt-L (`piddnad/ddcolor_modelscope`) | DDColor-tiny | State-of-the-art automatic colorization (ICCV 2023). It predicts only Lab *ab*, so luminance detail is preserved. Tiny is used for fast local ablations. |
 | Super-res | **Swin2SR x4 real-world** (`caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr`) | Bicubic | Native to `transformers`. It was trained on BSRGAN real-world degradations, which are closer to old scans than bicubic-only models. |
 
-The comparison against Microsoft's *Bringing Old Photos Back to Life* (Wan et al., 2020) is
-planned for evaluation; it needs its own environment and is not yet wired in.
+The comparison against Microsoft's *Bringing Old Photos Back to Life* (Wan et al., 2020)
+runs in its own environment and is scored on a dedicated `denoise_inpaint` task (D13).
 
 ## D2 — DOCUMERICA from Wikimedia Commons instead of Flickr
 
@@ -168,3 +168,118 @@ Full runs (RTX 5060 Ti): SR 6,000, denoise 6,000 (resumed once from step 1500), 
   holes and NVIDIA masks. SD stays the pipeline inpainter (generative, promptable;
   see D1). A fidelity-first deployment should route thin damage to LaMa.
 * Example PNGs for the notebook figures: `evaluate.py --examples 8` → `outputs/eval_examples/`.
+
+## D12 — Apple-silicon (MPS) support for local inference (2026-11-24)
+
+`restoration.utils.device.default_device()` picks CUDA → MPS → CPU; `empty_cache()` and
+`synchronize()` dispatch to `torch.cuda` or `torch.mps`. Tested on an Apple M4 (24 GB),
+torch 2.11.0, macOS wheels from PyPI.
+
+* **SD inpainting runs in fp16 on MPS.** It matches fp32 within 3/255 per pixel (no
+  NaNs or black images) at half the weight memory, and runs at the same speed.
+* **Big-LaMa (TorchScript) runs on MPS as is**, so it needs no CPU fallback.
+* **Fine-tuning stays fp32 on MPS** (`resolve_precision`). On a 3-step check, bf16 and
+  fp16 autocast trained SCUNet and Swin2SR but were no faster. DDColor fails under
+  both (`div_true_strided_float_bfloat` / `_half`: MPS lacks the mixed-dtype kernel).
+* **`PYTORCH_ENABLE_MPS_FALLBACK` is not needed**: all four tasks ran with no
+  unsupported-op errors.
+
+Web-app timings (512 px input, pretrained weights, warm models; first request adds model
+load time):
+
+| Task | MPS (s) | Note |
+|---|---|---|
+| Denoise (SCUNet) | 0.9 | |
+| Inpaint (SD 1.5, 30 steps, fp16) | 42 | ≈ 1.4 s/step |
+| Colorize (DDColor-L) | 0.3 | |
+| Super-res ×4 (Swin2SR) → 2048 px | 35 | 9 tiles; ≈ 2× faster than CPU |
+
+## D13 — BOPBtL baseline on a `denoise_inpaint` task (2026-11-25)
+
+**Scope.** *Bringing Old Photos Back to Life* (Wan et al., 2020) removes grain and scratches
+but neither colorizes nor upscales, so it is compared only with our denoise + inpaint
+steps. None of the existing tasks fit (`denoise` has grain only, `inpaint` holes only,
+`end_to_end` grey and downsampled inputs), so `evaluate.py --tasks denoise_inpaint` adds one:
+test-split colour crops at **512 px** (the inpaint `patch_size`: SD 1.5's native size, the
+same crops and masks as the `inpaint` task, and a multiple of 16 so BOPBtL keeps the size),
+film grain (`make_denoise_pair`) and then scratches/holes (`make_inpaint_pair`) with the
+same procedural/NVIDIA split by index parity. The target is the clean crop. The builder
+lives in `restoration.evaluation.denoise_inpaint`, so `evaluate.py` and
+`scripts/export_bopbtl_inputs.py` cannot drift.
+
+**Where BOPBtL runs.** On a Mac, CPU, in its own venv (`scripts/run_bopbtl_local.sh`:
+`~/bopbtl` at commit `33875ec`, `~/.venvs/bopbtl`, torch 2.11; none of it is in git or our
+requirements). We run only its stage 1, the two commands `run.py --with_scratch` issues
+(`Global/detection.py --input_size full_size`, then `Global/test.py
+--Scratch_and_Quality_restore`, non-HR). Two shims, no edits to their code: `torch.load`
+gets `map_location="cpu"` (their checkpoints were saved on CUDA) and `weights_only=False`
+(the checkpoints predate that default). Measured: 267 s for 100 images at 512 px (≈ 2.7
+s/image including model load), so Colab is unnecessary.
+
+**Fairness choices.**
+
+* **Auto mask vs GT mask.** BOPBtL detects its own scratches, so `ours … (auto mask)`
+  (`RestorationPipeline.run(mask=None, auto_mask=True)`) is the fair comparison.
+  `ours … (GT mask)` and the classical NLM → Telea row get the true mask and are upper
+  bounds.
+* **8-bit inputs.** Inputs are rounded to /255 in the builder, so every method sees
+  exactly the bytes BOPBtL reads from the exported PNG.
+* **Size.** `detection.py` resizes to a multiple of 16 and `test.py` keeps the size, so
+  512 px in gives 512 px out and no resampling touches the metrics. Should a size ever
+  differ, the loader resizes back (bicubic) and logs each image.
+* **Faces off.** `run.py` always runs face detection and enhancement (dlib) after stage 1.
+  Our crops are mostly scenes, and stage 1's output is exactly what `run.py`
+  writes to `final_output` for an image without faces, so we skip dlib entirely.
+* **Fine-tuned rows** appear only when both the denoise and inpaint checkpoints exist (a
+  half fine-tuned row would be mislabelled).
+
+**Zero-shot results (interim; fine-tuned rows pending).** First 100 test images, seed 521.
+These rows are final; the fine-tuned rows will be added beside them. Mean ± std over
+images; 2 h 24 min on MPS for the two SD rows.
+
+| Method | PSNR | SSIM | LPIPS ↓ | hole PSNR | s/image |
+|---|---|---|---|---|---|
+| classical (NLM → Telea), GT mask | 26.45 ± 5.13 | 0.711 | 0.443 | 21.82 | 0.17 (MPS) |
+| ours zero-shot, GT mask | 28.25 ± 5.85 | 0.786 | 0.270 | 21.70 | 42.3 (MPS) |
+| ours zero-shot, auto mask | 18.53 ± 7.11 | 0.731 | 0.430 | 8.40 | 44.1 (MPS) |
+| BOPBtL | 17.29 ± 5.81 | 0.658 | 0.456 | 8.91 | ≈ 2.7 (CPU, offline) |
+
+By `mask_type` (PSNR / LPIPS ↓; 50 images each):
+
+| Method | procedural | NVIDIA |
+|---|---|---|
+| classical, GT mask | 29.60 / 0.381 | 23.30 / 0.504 |
+| ours, GT mask | 31.85 / 0.223 | 24.66 / 0.317 |
+| ours, auto mask | 23.76 / 0.344 | 13.30 / 0.516 |
+| BOPBtL | 21.75 / 0.367 | 12.83 / 0.544 |
+
+Ours (auto mask) − BOPBtL, paired bootstrap (5,000 resamples, 95% CI): PSNR +1.24 dB
+[0.66, 1.97], better on 73/100 images; SSIM +0.073 [0.064, 0.083], 93/100; LPIPS −0.025
+[−0.038, −0.013], 66/100. So off the shelf, with neither trained on our data, our
+pipeline slightly but significantly beats BOPBtL on every whole-image metric, while
+BOPBtL is a little ahead inside the holes. The degradations are our own synthetic ones,
+and real damaged prints are untested.
+
+With auto masks, both pipelines leave most damage in place (≈ 10 dB below the GT-mask
+row), so **the fair comparison mostly measures scratch detection**. On the first 8
+images, BOPBtL's detector (run on a 256 px-short-side copy) found thin procedural
+scratches on 3 of 4 images (recall 0.59–0.84, 0 on the fourth) against 0.27–0.34 for our
+`detect_scratches`. Neither finds the large NVIDIA holes (recall ≤ 0.19; both score
+≈ 13 dB there), since neither was built for blobs. Fine-tuning does not touch
+`detect_scratches`, so this bottleneck should survive it. Report this task **per
+`mask_type`**.
+
+The overall comparison (fine-tuned ours vs BOPBtL, and where any margin comes from) is
+left until the fine-tuned rows exist.
+
+**Handoff.** One person (Sean, on the Mac) runs the whole chain: export, then BOPBtL, then
+`evaluate.py`, all with the same `--limit`/`--inpaint-limit` and `--seed`, so the loader's
+seed/limit check covers it. Nobody else needs the BOPBtL environment. The results are
+copied to `MyDrive/aai521/outputs/`:
+
+* `eval/denoise_inpaint.csv`: the per-image rows notebook 03 reads.
+* `bopbtl/outputs/<index:04d>.png` and `bopbtl/manifest.csv`: BOPBtL's restored images,
+  for qualitative panels. Image `i` is row `image == i` in the CSV.
+
+Rerun `evaluate.py` and copy the CSV again once the fine-tuned checkpoints exist. BOPBtL
+does not need to rerun as long as the seed and limit are unchanged.

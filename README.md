@@ -26,6 +26,7 @@ Photos Back to Life*.
 | Fine-tuning framework (4 tasks, resumable, Colab-ready) | ✅ `scripts/train.py`, `configs/train/*.yaml` |
 | Full fine-tuning runs | ✅ all 4 (RTX 5060 Ti); inpaint LoRA kept at step 0 (`docs/decisions.md` D11) |
 | Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py` · test results in notebook 03 |
+| BOPBtL comparison (`denoise_inpaint` task; BOPBtL in its own CPU venv) | ✅ `scripts/export_bopbtl_inputs.py`, `scripts/run_bopbtl_local.sh` (D13) · results ⏳ |
 | Restoration pipeline + Flask web app (mask brush, before/after, user feedback) | ✅ `python -m restoration.webapp` |
 | Submission notebooks | ✅ 01, 03 (executed) · 02, 04 built |
 
@@ -61,6 +62,8 @@ source ~/.venvs/aai521/bin/activate        # Windows: ~/.venvs/aai521/Scripts/ac
 
 # 2. PyTorch for your CUDA version (skip on Colab)
 uv pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+# Apple silicon: the default PyPI wheels include MPS (Metal) support
+# uv pip install torch==2.11.0 torchvision==0.26.0
 
 # 3. Project + dev tools
 uv pip install -r requirements-dev.txt
@@ -80,7 +83,7 @@ set `os.environ["AAI521_DATA_ROOT"] = "/content/drive/MyDrive/aai521_data"`.
 |---|---|
 | `notebooks/01_data_and_eda.ipynb` | Problem definition, data acquisition, EDA, curation, splits, degradation pipeline |
 | `notebooks/02_finetuning.ipynb` | Modeling methods (theory, losses, transfer learning) and fine-tuning curves |
-| `notebooks/03_evaluation.ipynb` | Test-set comparison: classical vs zero-shot vs fine-tuned, CIs, qualitative results |
+| `notebooks/03_evaluation.ipynb` | Test-set comparison: classical vs zero-shot vs fine-tuned, CIs, qualitative results; `outputs/eval/denoise_inpaint.csv` holds the BOPBtL comparison (D13) |
 | `notebooks/04_web_app.ipynb` | Integrated pipeline, Flask deployment, user testing |
 
 Every notebook starts with the same setup cell. On **Colab** it clones the repo,
@@ -101,6 +104,12 @@ python scripts/train.py --config configs/train/denoise.yaml           # also: su
 python scripts/train.py --config configs/train/denoise.yaml --max-steps 150 --train-limit 64     --val-limit 16 --run-name smoke                                     # quick sanity run
 python scripts/evaluate.py                 # test split -> outputs/eval/<task>.csv
 python scripts/evaluate.py --limit 8 --inpaint-limit 8 --examples 8 --out-dir $AAI521_DATA_ROOT/outputs/eval_examples
+
+# BOPBtL comparison (denoise + inpaint only; BOPBtL runs in its own venv, see D13)
+python scripts/export_bopbtl_inputs.py --limit 100         # -> outputs/bopbtl/inputs/
+bash scripts/run_bopbtl_local.sh                           # -> outputs/bopbtl/outputs/ (CPU)
+python scripts/evaluate.py --tasks denoise_inpaint --inpaint-limit 100
+# then copy outputs/eval/denoise_inpaint.csv and outputs/bopbtl/ to MyDrive/aai521/outputs/ (D13)
 python -m restoration.webapp               # http://127.0.0.1:5000
 ```
 

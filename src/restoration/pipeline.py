@@ -28,6 +28,7 @@ import yaml
 from restoration.config import CONFIG_DIR, checkpoint_root
 from restoration.data import degradations as deg
 from restoration.models import inference, loaders
+from restoration.utils.device import default_device, empty_cache
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +100,7 @@ class PipelineConfig:
     inpaint_steps: int = 30
     sr_max_input_side: int = 1024
     run_names: dict[TaskName, str] = field(default_factory=default_run_names)
-    device: torch.device = field(default_factory=loaders.default_device)
+    device: torch.device = field(default_factory=default_device)
 
 
 @dataclass
@@ -143,7 +144,8 @@ class RestorationPipeline:
             model = loaders.load_ddcolor(self.cfg.colorize_model, device)
         else:
             lora = run / "best_lora" if run else None
-            dtype = torch.float16 if device.type == "cuda" else torch.float32
+            # fp16 on MPS matches fp32 within 3/255 at half the memory (decisions D12).
+            dtype = torch.float16 if device.type in ("cuda", "mps") else torch.float32
             model = loaders.load_sd_inpaint(device, dtype=dtype, lora_dir=lora)
         if run is not None and task != "inpaint":
             net = model[0] if task == "colorize" else model
@@ -222,5 +224,4 @@ class RestorationPipeline:
     def unload(self) -> None:
         """Free all loaded models (and cached GPU memory)."""
         self._models.clear()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        empty_cache()
