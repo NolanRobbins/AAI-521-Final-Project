@@ -310,3 +310,8 @@ mostly DDColor-L's 870 MB) are too large for git.
 Run folder names come from `configs/train/<task>.yaml` (`config.train_run_names()`), the
 same source the pipeline uses. Each set of weights inherits its base model's license
 (listed in the model card).
+
+The card declares no `base_model` in its front matter: the Hub reads a list as a merge
+and showed a single wrong parent (Swin2SR), while the repo is four independent fine-tunes.
+The card's table links each base model instead (`upload_checkpoints.py --card-only`
+updates just the card).

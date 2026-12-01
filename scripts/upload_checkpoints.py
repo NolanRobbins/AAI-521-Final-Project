@@ -11,6 +11,7 @@ Usage:
     python scripts/upload_checkpoints.py --dry-run          # list what would be pushed
     python scripts/upload_checkpoints.py                    # all four runs
     python scripts/upload_checkpoints.py --tasks inpaint -m "LoRA v2 (rank 16)"
+    python scripts/upload_checkpoints.py --card-only        # README.md only, weights untouched
 """
 
 from __future__ import annotations
@@ -56,7 +57,6 @@ def model_card(root: Path, run_names: dict[str, str]) -> str:
     Each task's base model is the registry entry of the same name (``configs/models.yaml``).
     """
     registry = load_models_config().models
-    bases = [registry[task].repo_id for task in run_names]
     rows = []
     for task, run in run_names.items():
         summary_path = root / run / "summary.json"
@@ -68,12 +68,10 @@ def model_card(root: Path, run_names: dict[str, str]) -> str:
             f"| {task} | `{run}/` | [{base}](https://huggingface.co/{base}) "
             f"| {summary.get('steps', 'n/a')} | {score} |"
         )
-    base_yaml = "\n".join(f"  - {b}" for b in bases)
     table = "\n".join(rows)
+    # No base_model in the front matter: the Hub reads a list as a merge (decisions D14).
     return f"""---
 license: other
-base_model:
-{base_yaml}
 tags:
   - image-restoration
   - old-photo-restoration
@@ -90,6 +88,9 @@ synthetically degraded Library of Congress FSA/OWI color (1939-1944) and DOCUMER
 | Task | Folder | Base model | Steps | Best validation score |
 |---|---|---|---|---|
 {table}
+
+This repo bundles four separately fine-tuned models, so no single `base_model` is declared
+in the metadata; each task's base model is linked in the table above.
 
 `scripts/download_models.py` places these folders under `$AAI521_DATA_ROOT/checkpoints/`,
 where the pipeline loads them automatically. Each folder holds the best checkpoint
@@ -108,9 +109,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-id", default=spec.repo_id if spec else None)
     parser.add_argument("--tasks", nargs="+", choices=sorted(all_runs), default=list(all_runs))
-    parser.add_argument("-m", "--message", default="Upload fine-tuned checkpoints")
+    parser.add_argument("-m", "--message", help="commit message")
     parser.add_argument("--private", action="store_true", help="create the repo as private")
     parser.add_argument("--dry-run", action="store_true", help="list files, push nothing")
+    parser.add_argument(
+        "--card-only", action="store_true", help="regenerate and upload only README.md"
+    )
     args = parser.parse_args(argv)
     setup_logging(logs_dir(), "upload_checkpoints")
 
@@ -118,6 +122,23 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("set finetuned.repo_id in configs/models.yaml (or pass --repo-id)")
 
     root = checkpoint_root()
+    if args.card_only:
+        # The card always describes all four runs. Weights are untouched, so the pinned
+        # finetuned.revision stays valid (download_models.py never fetches README.md).
+        readme = model_card(root, all_runs)
+        if args.dry_run:
+            print(readme)
+            return 0
+        info = HfApi().upload_file(
+            path_or_fileobj=readme.encode("utf-8"),
+            path_in_repo="README.md",
+            repo_id=args.repo_id,
+            repo_type="model",
+            commit_message=args.message or "Update model card",
+        )
+        logger.info("Pushed %s", info.commit_url)
+        return 0
+
     run_names = {t: all_runs[t] for t in args.tasks}
     files = collect_files(root, run_names)
     total_mb = sum((root / f).stat().st_size for f in files) / 2**20
@@ -136,7 +157,10 @@ def main(argv: list[str] | None = None) -> int:
     ]
     ops.append(CommitOperationAdd(path_in_repo="README.md", path_or_fileobj=card))
     commit = api.create_commit(
-        repo_id=args.repo_id, repo_type="model", operations=ops, commit_message=args.message
+        repo_id=args.repo_id,
+        repo_type="model",
+        operations=ops,
+        commit_message=args.message or "Upload fine-tuned checkpoints",
     )
     logger.info("Pushed %s", commit.commit_url)
     logger.info(
