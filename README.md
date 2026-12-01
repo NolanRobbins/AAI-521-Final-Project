@@ -96,12 +96,14 @@ once with `python scripts/pack_dataset.py` (4.7 GB) and upload it to `MyDrive/aa
 ```bash
 python scripts/download_data.py            # ~1 h, resumable; --sources/--limit for subsets
 python scripts/download_models.py          # ~3.5 GB into the HF cache
+                                           # + our fine-tuned runs (~1 GB) into $AAI521_DATA_ROOT/checkpoints (D14)
 python scripts/smoke_models.py             # zero-shot sanity check -> outputs/smoke/
 python scripts/curate_and_split.py         # quality features, filters, group splits
 python scripts/pack_dataset.py             # one tar for Google Drive / Colab
 
 python scripts/train.py --config configs/train/denoise.yaml           # also: super_resolution, colorize, inpaint
 python scripts/train.py --config configs/train/denoise.yaml --max-steps 150 --train-limit 64     --val-limit 16 --run-name smoke                                     # quick sanity run
+python scripts/upload_checkpoints.py --dry-run   # after retraining: push runs to the team HF repo (D14)
 python scripts/evaluate.py                 # test split -> outputs/eval/<task>.csv
 python scripts/evaluate.py --limit 8 --inpaint-limit 8 --examples 8 --out-dir $AAI521_DATA_ROOT/outputs/eval_examples
 
