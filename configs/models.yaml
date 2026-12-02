@@ -52,3 +52,11 @@ models:
     allow_patterns: ["big-lama.pt"]
     role: comparison
     notes: Big-LaMa TorchScript (Fourier convolutions); strong non-diffusion inpainting baseline.
+
+# Our fine-tuned weights (decision D14): one Hub model repo with one folder per training
+# run, mirroring $AAI521_DATA_ROOT/checkpoints/<run_name>/. Upload with
+# scripts/upload_checkpoints.py; download_models.py fetches them into place.
+# Pin `revision` to a commit hash before reporting final numbers so results are reproducible.
+finetuned:
+  repo_id: aai521-group3/aai521-restoration-checkpoints
+  revision: cef1c8776ee3d68f02691e147cb538e7b5aadeb3

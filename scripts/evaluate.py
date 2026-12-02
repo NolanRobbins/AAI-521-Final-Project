@@ -6,7 +6,10 @@ them into tables, bootstrap confidence intervals and figures.
 Usage:
     python scripts/evaluate.py                                  # all tasks + end-to-end
     python scripts/evaluate.py --tasks denoise super_resolution --limit 100
-    python scripts/evaluate.py --tasks denoise_inpaint --inpaint-limit 100   # vs BOPBtL (D12)
+    python scripts/evaluate.py --tasks denoise_inpaint --inpaint-limit 100   # vs BOPBtL (D13)
+    python scripts/evaluate.py --tasks denoise_inpaint --methods fine-tuned  # add rows only
+    # qualitative PNGs only (same first images as the full run, so rows match its CSVs):
+    python scripts/evaluate.py --limit 8 --inpaint-limit 8 --examples 8 --out-dir <dir>
 """
 
 from __future__ import annotations
@@ -64,12 +67,19 @@ def run_methods(
     items: list[harness.TestItem],
     factories: dict[str, Callable[[], harness.Method]],
     device: torch.device,
+    examples: dict[str, Any],
 ) -> Any:
-    """Evaluate classical baselines, then each learned method (loaded one at a time)."""
-    frames = [harness.evaluate_task(task, items, harness.classical_methods(task), device)]
+    """Evaluate classical baselines, then each learned method (loaded one at a time).
+
+    ``examples`` holds the ``examples_dir`` / ``n_examples`` keyword arguments of
+    :func:`harness.evaluate_task`.
+    """
+    frames = [
+        harness.evaluate_task(task, items, harness.classical_methods(task), device, **examples)
+    ]
     for name, factory in factories.items():
         method = factory()
-        frames.append(harness.evaluate_task(task, items, {name: method}, device))
+        frames.append(harness.evaluate_task(task, items, {name: method}, device, **examples))
         del method
         free()
     import pandas as pd
@@ -262,11 +272,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inpaint-limit", type=int, default=100)
     parser.add_argument("--inpaint-steps", type=int, default=30)
     parser.add_argument("--seed", type=int, default=521)
+    parser.add_argument(
+        "--examples", type=int, default=0, help="predictions per method saved as PNGs"
+    )
+    parser.add_argument("--out-dir", type=Path, help="default: $AAI521_DATA_ROOT/outputs/eval")
+    parser.add_argument(
+        "--methods",
+        nargs="+",
+        help="denoise_inpaint only: run just the methods whose name contains one of these "
+        "strings (e.g. 'fine-tuned') and merge them into the existing CSV, replacing rows "
+        "for the same methods and keeping the rest",
+    )
     args = parser.parse_args(argv)
     setup_logging(logs_dir(), "evaluate")
     seed_everything(args.seed)
     device = default_device()
-    out_dir = data_root() / "outputs" / "eval"
+    out_dir: Path = args.out_dir or data_root() / "outputs" / "eval"
+    examples: dict[str, Any] = {
+        "examples_dir": out_dir / "examples" if args.examples else None,
+        "n_examples": args.examples,
+    }
 
     for task in args.tasks:
         logger.info("=== %s ===", task)
@@ -274,12 +299,12 @@ def main(argv: list[str] | None = None) -> int:
             items = harness.build_test_items(
                 "denoise", args.limit, train_cfg("denoise")["patch_size"], args.seed
             )
-            frame = run_methods(task, items, denoise_methods(device), device)
+            frame = run_methods(task, items, denoise_methods(device), device, examples)
         elif task == "super_resolution":
             items = harness.build_test_items(
                 "super_resolution", args.limit, train_cfg(task)["patch_size"], args.seed
             )
-            frame = run_methods(task, items, sr_methods(device), device)
+            frame = run_methods(task, items, sr_methods(device), device, examples)
         elif task == "colorize":
             c = train_cfg("colorize")
             items = harness.build_test_items(
@@ -289,32 +314,48 @@ def main(argv: list[str] | None = None) -> int:
                 args.seed,
                 correct_target_fading=bool(c.get("correct_target_fading", False)),
             )
-            frame = run_methods(task, items, colorize_methods(device), device)
+            frame = run_methods(task, items, colorize_methods(device), device, examples)
         elif task == "inpaint":
             items = harness.build_test_items(
                 "inpaint", args.inpaint_limit, train_cfg("inpaint")["patch_size"], args.seed
             )
-            frame = run_methods(task, items, inpaint_methods(device, args.inpaint_steps), device)
+            frame = run_methods(
+                task, items, inpaint_methods(device, args.inpaint_steps), device, examples
+            )
         elif task == "denoise_inpaint":
             import pandas as pd
 
             items = denoise_inpaint.build_items(args.inpaint_limit, args.seed)
-            frames = []
-            for name, factory in denoise_inpaint_methods(
+            methods = denoise_inpaint_methods(
                 device, args.inpaint_steps, items, args.seed, args.inpaint_limit
-            ).items():
+            )
+            if args.methods:
+                methods = {
+                    name: f for name, f in methods.items() if any(m in name for m in args.methods)
+                }
+                if not methods:
+                    raise SystemExit(f"No denoise_inpaint method matches {args.methods}")
+            frames = []
+            for name, factory in methods.items():
                 frames.append(harness.evaluate_task(task, items, {name: factory()}, device))
                 free()
             frame = pd.concat(frames, ignore_index=True)
+            existing = out_dir / f"{task}.csv"
+            if args.methods and existing.exists():
+                # Partial rerun: keep earlier rows (same seed and items) for other methods.
+                old = pd.read_csv(existing)
+                old = old[~old["method"].isin(frame["method"].unique())]
+                frame = pd.concat([old, frame], ignore_index=True)
+                logger.info("Merged %d new rows into %s", len(frame) - len(old), existing)
         else:
             items = end_to_end_items(args.inpaint_limit, args.seed)
             import pandas as pd
 
             classical = harness.evaluate_task(
-                task, items, {"classical chain": classical_chain}, device
+                task, items, {"classical chain": classical_chain}, device, **examples
             )
             learned = [
-                harness.evaluate_task(task, items, {name: factory()}, device)
+                harness.evaluate_task(task, items, {name: factory()}, device, **examples)
                 for name, factory in end_to_end_methods(device, args.inpaint_steps).items()
             ]
             frame = pd.concat([classical, *learned], ignore_index=True)

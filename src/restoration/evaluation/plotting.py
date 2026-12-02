@@ -13,9 +13,11 @@ from pathlib import Path
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from cycler import cycler
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 
 SERIES = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
 INK, INK_2, MUTED = "#0b0b0b", "#52514e", "#898781"
@@ -121,9 +123,9 @@ def plot_training_run(
     Returns:
         The matplotlib figure.
     """
-    import pandas as pd
-
     frame = pd.read_csv(metrics_csv)
+    # A resumed run re-logs the steps after its last checkpoint; keep the latest copy.
+    frame = frame.drop_duplicates(subset=["step", "kind"], keep="last")
     val = frame[frame["kind"].isin(["zero_shot", "val"])].sort_values("step")
     baseline = frame[frame["kind"].str.startswith("baseline")]
     train = frame[frame["kind"] == "train"]
@@ -165,4 +167,63 @@ def plot_training_run(
     if title:
         fig.suptitle(title, color=INK, fontweight="semibold", x=0.01, ha="left")
     fig.tight_layout()
+    return fig
+
+
+def plot_method_intervals(
+    table: pd.DataFrame,
+    metrics: Sequence[str],
+    title: str | None = None,
+    labels: dict[str, str] | None = None,
+) -> Figure:
+    """Dot-and-interval chart of per-method means with 95 % CIs, one panel per metric.
+
+    Methods are rows (named on the axis, so identity never relies on colour alone);
+    colour encodes the method family (classical / zero-shot / fine-tuned).
+
+    Args:
+        table: Output of :func:`restoration.evaluation.harness.mean_ci_table`.
+        metrics: Metrics to show, one panel each.
+        title: Figure title.
+        labels: Optional display names for metric columns.
+
+    Returns:
+        The matplotlib figure.
+    """
+    methods = list(dict.fromkeys(table["method"]))
+    y = {m: len(methods) - 1 - i for i, m in enumerate(methods)}
+    fig, axes = plt.subplots(
+        1, len(metrics), figsize=(4.2 * len(metrics), 0.45 * len(methods) + 1.4), squeeze=False
+    )
+    for ax, metric in zip(axes[0], metrics, strict=True):
+        sub = table[table["metric"] == metric]
+        for _, row in sub.iterrows():
+            color = METHOD_COLORS[str(row["family"])]
+            ax.plot([row["lo"], row["hi"]], [y[row["method"]]] * 2, color=color, linewidth=2)
+            ax.plot(
+                row["mean"],
+                y[row["method"]],
+                "o",
+                color=color,
+                markersize=8,
+                markeredgecolor=SURFACE,
+                markeredgewidth=2,
+            )
+        ax.set_yticks(list(y.values()), list(y.keys()) if ax is axes[0][0] else [])
+        ax.grid(axis="y", visible=False)
+        better = "lower" if metric in ("lpips", "ciede2000") else "higher"
+        name = (labels or {}).get(metric, metric.upper())
+        ax.set_title(f"{name}\n{better} is better", loc="left", linespacing=1.4)
+    handles = [
+        Line2D([], [], marker="o", color=c, linewidth=2, markersize=7, label=lbl)
+        for lbl, c in (
+            ("classical", METHOD_COLORS["baseline"]),
+            ("zero-shot", METHOD_COLORS["zero_shot"]),
+            ("fine-tuned", METHOD_COLORS["fine_tuned"]),
+        )
+    ]
+    fig.legend(handles=handles, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.02))
+    if title:
+        fig.suptitle(title, color=INK, fontweight="semibold", x=0.01, ha="left")
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     return fig

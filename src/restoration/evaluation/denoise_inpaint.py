@@ -5,7 +5,7 @@ so it is compared with our denoise + inpaint steps only. The test items are colo
 test-split crops with film grain and then scratches/holes, quantized to 8 bit, because
 BOPBtL runs outside this environment on exported 8-bit PNGs and every method must see the
 same input bytes. BOPBtL's restored PNGs are read back by :func:`bopbtl_method` and
-scored like any other method (decisions D12).
+scored like any other method (decisions D13).
 
 Layout under ``$AAI521_DATA_ROOT/outputs/bopbtl/``::
 

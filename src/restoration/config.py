@@ -162,10 +162,22 @@ class ModelSpec(_Base):
     notes: str = ""
 
 
+class FinetunedSpec(_Base):
+    """Our fine-tuned weights on the Hugging Face Hub (decision D14).
+
+    One model repo holds one folder per training run, mirroring
+    ``<checkpoint_root>/<run_name>/`` so a download drops straight into place.
+    """
+
+    repo_id: str
+    revision: str | None = None
+
+
 class ModelsConfig(_Base):
     """Top-level model registry (``configs/models.yaml``)."""
 
     models: dict[str, ModelSpec]
+    finetuned: FinetunedSpec | None = None
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -184,3 +196,15 @@ def load_data_config(path: Path = CONFIG_DIR / "data.yaml") -> DataConfig:
 def load_models_config(path: Path = CONFIG_DIR / "models.yaml") -> ModelsConfig:
     """Load and validate the model registry."""
     return ModelsConfig.model_validate(_read_yaml(path))
+
+
+def train_run_names(train_dir: Path = CONFIG_DIR / "train") -> dict[str, str]:
+    """Map each task to its run directory name from ``configs/train/<task>.yaml``.
+
+    Fine-tuned weights live at ``<checkpoint_root>/<run_name>/``; this is the single
+    source for those names outside the pipeline (upload and download scripts).
+    """
+    names: dict[str, str] = {}
+    for path in sorted(train_dir.glob("*.yaml")):
+        names[path.stem] = str(_read_yaml(path)["run_name"])
+    return names
