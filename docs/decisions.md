@@ -283,3 +283,35 @@ copied to `MyDrive/aai521/outputs/`:
 
 Rerun `evaluate.py` and copy the CSV again once the fine-tuned checkpoints exist. BOPBtL
 does not need to rerun as long as the seed and limit are unchanged.
+
+## D14 — Host fine-tuned checkpoints on the Hugging Face Hub (2026-12-01)
+
+**Problem.** Fine-tuned weights lived only on the machine that trained them, so the web
+app and `evaluate.py` silently fell back to pretrained weights for everyone else, and a
+grader cloning the repo could not reproduce the fine-tuned rows. The weights (~1 GB,
+mostly DDColor-L's 870 MB) are too large for git.
+
+**Decision.** One public HF model repo for the team (`finetuned.repo_id` in
+`configs/models.yaml`) with one folder per training run, mirroring
+`$AAI521_DATA_ROOT/checkpoints/<run_name>/`.
+
+* `scripts/upload_checkpoints.py` pushes `best.safetensors` (or `best_lora/` for the SD 1.5
+  LoRA), `config.json`, `metrics.csv` and `summary.json` per run, plus a generated model
+  card, as one commit. `last_state.pt` (optimiser state, 2.7 GB for DDColor-L) is resume-only
+  and never uploaded.
+* `scripts/download_models.py` now also fetches those folders into the checkpoint root
+  (`--no-finetuned` to skip). The pipeline's existing `<run_name>/best.safetensors` lookup
+  is unchanged, so no loader code moved.
+* **Swapping a model** (e.g. a better inpainting LoRA): retrain, then
+  `upload_checkpoints.py --tasks inpaint -m "..."`. Only that run's files change.
+* **Reproducibility.** The upload prints the commit hash; set `finetuned.revision` to it
+  before reporting final numbers so later uploads cannot change reported results.
+
+Run folder names come from `configs/train/<task>.yaml` (`config.train_run_names()`), the
+same source the pipeline uses. Each set of weights inherits its base model's license
+(listed in the model card).
+
+The card declares no `base_model` in its front matter: the Hub reads a list as a merge
+and showed a single wrong parent (Swin2SR), while the repo is four independent fine-tunes.
+The card's table links each base model instead (`upload_checkpoints.py --card-only`
+updates just the card).
