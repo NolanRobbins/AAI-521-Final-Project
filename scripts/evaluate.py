@@ -62,6 +62,18 @@ def free() -> None:
     empty_cache()
 
 
+def pick(
+    methods: dict[str, Callable[[], harness.Method]], patterns: list[str] | None
+) -> dict[str, Callable[[], harness.Method]]:
+    """Keep methods whose name contains any of ``patterns`` (all when ``patterns`` is empty)."""
+    if not patterns:
+        return methods
+    kept = {name: f for name, f in methods.items() if any(p in name for p in patterns)}
+    if not kept:
+        raise SystemExit(f"No method matches {patterns}; available: {list(methods)}")
+    return kept
+
+
 def run_methods(
     task: str,
     items: list[harness.TestItem],
@@ -153,7 +165,9 @@ def colorize_methods(device: torch.device) -> dict[str, Callable[[], harness.Met
     return factories
 
 
-def inpaint_methods(device: torch.device, steps: int) -> dict[str, Callable[[], harness.Method]]:
+def inpaint_methods(
+    device: torch.device, steps: int, sample_seed: int = 0
+) -> dict[str, Callable[[], harness.Method]]:
     def lama() -> harness.Method:
         model = loaders.load_lama(device)
         return lambda s: inference.inpaint_lama(model, s["inp"], s["mask"])
@@ -162,7 +176,12 @@ def inpaint_methods(device: torch.device, steps: int) -> dict[str, Callable[[], 
         def make() -> harness.Method:
             pipe = loaders.load_sd_inpaint(device, dtype=torch.float16, lora_dir=lora)
             return lambda s: inference.inpaint_sd(
-                pipe, s["inp"], s["mask"], steps=steps, seed=s["index"]
+                # Offset by 1000 per run so run k never reuses another image's noise.
+                pipe,
+                s["inp"],
+                s["mask"],
+                steps=steps,
+                seed=s["index"] + 1000 * sample_seed,
             )
 
         return make
@@ -279,9 +298,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--methods",
         nargs="+",
-        help="denoise_inpaint only: run just the methods whose name contains one of these "
-        "strings (e.g. 'fine-tuned') and merge them into the existing CSV, replacing rows "
-        "for the same methods and keeping the rest",
+        help="inpaint and denoise_inpaint only: run just the learned methods whose name "
+        "contains one of these strings (e.g. 'fine-tuned'). For denoise_inpaint the rows are "
+        "merged into the existing CSV, replacing rows for the same methods",
+    )
+    parser.add_argument(
+        "--sample-seed",
+        type=int,
+        default=0,
+        help="inpaint task only: diffusion sampling run (0 = the reported run); repeat with "
+        "1, 2, ... and separate --out-dir for mean ± std over sampling runs",
     )
     args = parser.parse_args(argv)
     setup_logging(logs_dir(), "evaluate")
@@ -319,9 +345,8 @@ def main(argv: list[str] | None = None) -> int:
             items = harness.build_test_items(
                 "inpaint", args.inpaint_limit, train_cfg("inpaint")["patch_size"], args.seed
             )
-            frame = run_methods(
-                task, items, inpaint_methods(device, args.inpaint_steps), device, examples
-            )
+            methods = inpaint_methods(device, args.inpaint_steps, args.sample_seed)
+            frame = run_methods(task, items, pick(methods, args.methods), device, examples)
         elif task == "denoise_inpaint":
             import pandas as pd
 
@@ -329,15 +354,11 @@ def main(argv: list[str] | None = None) -> int:
             methods = denoise_inpaint_methods(
                 device, args.inpaint_steps, items, args.seed, args.inpaint_limit
             )
-            if args.methods:
-                methods = {
-                    name: f for name, f in methods.items() if any(m in name for m in args.methods)
-                }
-                if not methods:
-                    raise SystemExit(f"No denoise_inpaint method matches {args.methods}")
             frames = []
-            for name, factory in methods.items():
-                frames.append(harness.evaluate_task(task, items, {name: factory()}, device))
+            for name, factory in pick(methods, args.methods).items():
+                frames.append(
+                    harness.evaluate_task(task, items, {name: factory()}, device, **examples)
+                )
                 free()
             frame = pd.concat(frames, ignore_index=True)
             existing = out_dir / f"{task}.csv"
