@@ -233,15 +233,17 @@ s/image including model load), so Colab is unnecessary.
 * **Fine-tuned rows** appear only when both the denoise and inpaint checkpoints exist (a
   half fine-tuned row would be mislabelled).
 
-**Zero-shot results (interim; fine-tuned rows pending).** First 100 test images, seed 521.
-These rows are final; the fine-tuned rows will be added beside them. Mean ± std over
-images; 2 h 24 min on MPS for the two SD rows.
+**Results.** First 100 test images, seed 521. Mean ± std over images. Zero-shot rows
+from 2026-11-25; fine-tuned rows added 2026-12-01 with `evaluate.py --methods fine-tuned`
+(the zero-shot rows were kept byte-identical). Each pair of SD rows takes ≈ 2.4 h on MPS.
 
 | Method | PSNR | SSIM | LPIPS ↓ | hole PSNR | s/image |
 |---|---|---|---|---|---|
 | classical (NLM → Telea), GT mask | 26.45 ± 5.13 | 0.711 | 0.443 | 21.82 | 0.17 (MPS) |
 | ours zero-shot, GT mask | 28.25 ± 5.85 | 0.786 | 0.270 | 21.70 | 42.3 (MPS) |
+| ours fine-tuned, GT mask | 29.33 ± 6.22 | 0.840 | 0.244 | 22.11 | 43.6 (MPS) |
 | ours zero-shot, auto mask | 18.53 ± 7.11 | 0.731 | 0.430 | 8.40 | 44.1 (MPS) |
+| ours fine-tuned, auto mask | 18.95 ± 7.32 | 0.775 | 0.420 | 8.63 | 45.8 (MPS) |
 | BOPBtL | 17.29 ± 5.81 | 0.658 | 0.456 | 8.91 | ≈ 2.7 (CPU, offline) |
 
 By `mask_type` (PSNR / LPIPS ↓; 50 images each):
@@ -249,8 +251,10 @@ By `mask_type` (PSNR / LPIPS ↓; 50 images each):
 | Method | procedural | NVIDIA |
 |---|---|---|
 | classical, GT mask | 29.60 / 0.381 | 23.30 / 0.504 |
-| ours, GT mask | 31.85 / 0.223 | 24.66 / 0.317 |
-| ours, auto mask | 23.76 / 0.344 | 13.30 / 0.516 |
+| ours zero-shot, GT mask | 31.85 / 0.223 | 24.66 / 0.317 |
+| ours fine-tuned, GT mask | 33.11 / 0.203 | 25.56 / 0.285 |
+| ours zero-shot, auto mask | 23.76 / 0.344 | 13.30 / 0.516 |
+| ours fine-tuned, auto mask | 24.21 / 0.338 | 13.70 / 0.502 |
 | BOPBtL | 21.75 / 0.367 | 12.83 / 0.544 |
 
 Ours (auto mask) − BOPBtL, paired bootstrap (5,000 resamples, 95% CI): PSNR +1.24 dB
@@ -269,8 +273,29 @@ scratches on 3 of 4 images (recall 0.59–0.84, 0 on the fourth) against 0.27–
 `detect_scratches`, so this bottleneck should survive it. Report this task **per
 `mask_type`**.
 
-The overall comparison (fine-tuned ours vs BOPBtL, and where any margin comes from) is
-left until the fine-tuned rows exist.
+**Fine-tuned rows.** The inpainting LoRA is the step-0 adapter, identical to pretrained SD
+(D11), so `fine-tuned` differs from `zero-shot` **only through the fine-tuned SCUNet**.
+With auto masks the denoiser also changes what `detect_scratches` sees, which is why hole
+PSNR moves too. Paired bootstrap, 5,000 resamples, 95 % CI:
+
+* **Fine-tuned − zero-shot, GT mask:** PSNR +1.08 dB [0.78, 1.40] (88/100 images), SSIM
+  +0.054, LPIPS −0.026 [−0.039, −0.014]. This is close to the +1.46 dB the denoiser gains
+  on its own task (D11), so the gain survives the inpainting stage.
+* **Fine-tuned − zero-shot, auto mask:** PSNR +0.42 dB [0.29, 0.56], SSIM +0.044, LPIPS
+  −0.010 [−0.017, −0.003]. Smaller, because undetected damage dominates the error.
+* **Ours fine-tuned (auto mask) − BOPBtL:** PSNR +1.66 dB [1.03, 2.43], better on 82/100;
+  SSIM +0.118 [0.104, 0.131], 99/100; LPIPS −0.036 [−0.050, −0.021], 73/100. Hole PSNR
+  −0.28 dB [−1.08, 0.57], not significant (zero-shot was −0.51).
+* **By mask type.** NVIDIA: ours wins on every metric, hole PSNR included (+0.53 dB
+  [0.08, 1.00]). Procedural: ours wins on PSNR, SSIM and LPIPS, but BOPBtL is ahead
+  inside the holes on 31/50 images (−1.10 dB [−2.53, 0.60], n.s.), consistent with its
+  better thin-scratch detector.
+
+So fine-tuning widened our margin over BOPBtL on every whole-image metric (PSNR +1.24 dB
+zero-shot → +1.66 dB, the difference being the fine-tuned SCUNet's +0.42 dB). The margin
+is earned outside the holes, by cleaner grain removal on the intact image, not by
+detection, which is still BOPBtL's advantage on thin scratches. Both still leave most
+damage in place without a GT mask.
 
 **Handoff.** One person (Sean, on the Mac) runs the whole chain: export, then BOPBtL, then
 `evaluate.py`, all with the same `--limit`/`--inpaint-limit` and `--seed`, so the loader's
