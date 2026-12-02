@@ -182,12 +182,14 @@ def evaluate_inpaint(
                 )
         pred = torch.from_numpy(np.stack(preds)).permute(0, 3, 1, 2).to(device)
         target, mask_t = batch["target"].to(device), batch["mask"].to(device)
-        values = {
-            "psnr": metrics.psnr(pred, target),
-            "ssim": metrics.ssim(pred, target),
-            "lpips": metrics.lpips_distance(pred, target),
-            "psnr_hole": metrics.masked_psnr(pred, target, mask_t),
-        }
+        # Score in fp32: fp16 autocast breaks SSIM's grouped conv on T4 (no cuDNN engine).
+        with torch.autocast(device.type, enabled=False):
+            values = {
+                "psnr": metrics.psnr(pred, target),
+                "ssim": metrics.ssim(pred, target),
+                "lpips": metrics.lpips_distance(pred, target),
+                "psnr_hole": metrics.masked_psnr(pred, target, mask_t),
+            }
         for k, v in values.items():
             sums[k] = sums.get(k, 0.0) + float(v.sum())
         count += target.shape[0]
