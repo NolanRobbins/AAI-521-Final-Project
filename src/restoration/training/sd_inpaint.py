@@ -182,8 +182,9 @@ def evaluate_inpaint(
                 )
         pred = torch.from_numpy(np.stack(preds)).permute(0, 3, 1, 2).to(device)
         target, mask_t = batch["target"].to(device), batch["mask"].to(device)
-        # Score in fp32: fp16 autocast breaks SSIM's grouped conv on T4 (no cuDNN engine).
-        with torch.autocast(device.type, enabled=False):
+        # Score in fp32 without cuDNN: after SD sampling on a T4, cuDNN finds no engine for
+        # SSIM's grouped conv ("GET was unable to find an engine"); native conv is fine here.
+        with torch.autocast(device.type, enabled=False), torch.backends.cudnn.flags(enabled=False):
             values = {
                 "psnr": metrics.psnr(pred, target),
                 "ssim": metrics.ssim(pred, target),
