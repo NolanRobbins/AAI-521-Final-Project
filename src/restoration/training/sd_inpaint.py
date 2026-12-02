@@ -73,6 +73,7 @@ class InpaintLoraConfig(BaseModel):
     train_limit: int | None = Field(None, gt=0)
     caption_dropout: float = Field(0.5, ge=0, le=1)
     nvidia_mask_prob: float = Field(0.5, ge=0, le=1)
+    hole_loss_weight: float = Field(1.0, ge=1)  # 1 = plain epsilon-MSE
     precision: Literal["auto", "bf16", "fp16", "fp32"] = "auto"
     gradient_checkpointing: bool = True
     seed: int = 521
@@ -97,6 +98,18 @@ def caption_for(title: str, dropout: float, rng: random.Random) -> str:
 def latent_mask(mask: torch.Tensor, factor: int = 8) -> torch.Tensor:
     """Downsample a ``(N,1,H,W)`` hole mask to latent size; any hole pixel marks its cell."""
     return F.max_pool2d(mask, kernel_size=factor, stride=factor)
+
+
+def hole_weighted_mse(
+    pred: torch.Tensor, target: torch.Tensor, lat_mask: torch.Tensor, hole_weight: float
+) -> torch.Tensor:
+    """Epsilon-MSE with hole cells weighted ``hole_weight`` x, on the plain-MSE scale.
+
+    Scratch holes cover a few % of the latent, so unweighted MSE is dominated by context
+    the pretrained UNet already reconstructs from ``z_m``.
+    """
+    w = 1 + (hole_weight - 1) * lat_mask
+    return (w * (pred.float() - target.float()) ** 2).mean() / w.mean()
 
 
 def _load_components(dtype: torch.dtype, device: torch.device) -> dict[str, Any]:
@@ -358,10 +371,11 @@ def train_inpaint_lora(cfg: InpaintLoraConfig, device: torch.device | None = Non
                 0, noise_scheduler.config.num_train_timesteps, (latents.shape[0],), device=device
             )
             noisy = noise_scheduler.add_noise(latents, noise, t)
-            model_in = torch.cat([noisy, latent_mask(mask), masked], dim=1)
+            lat_mask = latent_mask(mask)
+            model_in = torch.cat([noisy, lat_mask, masked], dim=1)
             with torch.autocast(device.type, dtype=weight_dtype, enabled=amp_dtype is not None):
                 pred = unet(model_in, t, encoder_hidden_states=text).sample
-            loss = F.mse_loss(pred.float(), noise.float())
+            loss = hole_weighted_mse(pred, noise, lat_mask, cfg.hole_loss_weight)
             scaler.scale(loss / cfg.grad_accum).backward()
             running += float(loss) / cfg.grad_accum
         scaler.unscale_(optimizer)

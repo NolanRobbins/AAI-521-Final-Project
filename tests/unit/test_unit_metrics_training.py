@@ -10,7 +10,12 @@ import pytest
 import torch
 
 from restoration.evaluation import metrics
-from restoration.training.sd_inpaint import GENERIC_PROMPT, caption_for, latent_mask
+from restoration.training.sd_inpaint import (
+    GENERIC_PROMPT,
+    caption_for,
+    hole_weighted_mse,
+    latent_mask,
+)
 from restoration.training.tasks import charbonnier
 
 
@@ -72,6 +77,22 @@ def test_latent_mask_keeps_thin_scratches() -> None:
     assert lat[0, 0, :, 1].eq(1).all() and lat.sum() == 8
     # nearest-neighbour downsampling would have lost it entirely
     assert torch.nn.functional.interpolate(mask, size=(8, 8)).sum() == 0
+
+
+def test_hole_weighted_mse() -> None:
+    pred, target = torch.randn(2, 4, 8, 8), torch.randn(2, 4, 8, 8)
+    lat = torch.zeros(2, 1, 8, 8)
+    lat[..., :, 1] = 1
+    # weight 1 is plain MSE
+    assert hole_weighted_mse(pred, target, lat, 1.0).item() == pytest.approx(
+        torch.nn.functional.mse_loss(pred, target).item()
+    )
+    # error only in the hole counts more when the hole is upweighted
+    err = torch.zeros_like(pred)
+    err[..., :, 1] = 1
+    assert hole_weighted_mse(err, torch.zeros_like(err), lat, 5.0) > hole_weighted_mse(
+        err, torch.zeros_like(err), lat, 1.0
+    )
 
 
 @pytest.mark.parametrize("title", ["", "[Untitled]", "  "])
