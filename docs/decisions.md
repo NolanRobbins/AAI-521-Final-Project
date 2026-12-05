@@ -341,3 +341,44 @@ The card declares no `base_model` in its front matter: the Hub reads a list as a
 and showed a single wrong parent (Swin2SR), while the repo is four independent fine-tunes.
 The card's table links each base model instead (`upload_checkpoints.py --card-only`
 updates just the card).
+
+## D15 — User testing and the fixes it produced (2026-12-05)
+
+**Problem.** We had no outside testers before the deadline, and the first real-world input
+(a phone photo of a family print) crashed the app on Colab with "Unexpected token '<',
+"<!doctype "... is not valid JSON".
+
+**Decision.** One team member (Sean) ran a single-rater evaluation: 6 photos (3 LoC
+FSA/OWI B&W negatives, 3 family photos), each restored with fine-tuned and with pretrained
+weights using the same tasks, mask and prompt, 12 runs rated 1–5 through the in-app form.
+The rater knew which weights were used, so the results surface usability problems rather
+than measuring user preference. Ratings: `results/user_testing/user_feedback.csv`,
+summarized in notebook 04 cell 8.
+
+Shipped fixes (PR #6):
+
+* **Restore errors return JSON** (`@app.errorhandler(InternalServerError)` in
+  `src/restoration/webapp/__init__.py`), so the UI shows the real exception. An
+  integration test covers it.
+* **The Hugging Face cache moved from Drive to Colab local disk** (`/content/hf_cache`) in
+  `src/restoration/colab.py`. Drive does not keep the cache's symlinks, so weights resolved
+  to 79-byte stubs, which caused the crash.
+
+Findings (overall 2.92 ± 1.08; fine-tuned 3.17 vs. pretrained 2.67 over six paired
+photos):
+
+* **Auto-detect is the main failure on real photos.** It flags highlights, eye
+  catchlights, teeth and film sprocket holes, and inpainting those distorts faces (the
+  group portrait was rated 1 with either weights). Hand-painted masks rated 4–5.
+* **Colorization preference is split.** Fine-tuned is muted/warm, pretrained is vivid with
+  magenta/red-orange casts. Neither recovers factual color.
+* **Inpainting differences between weight sets are not due to the LoRA.** The deployed
+  adapter is the zero-initialized step-0 checkpoint (D11), so the fused model equals the
+  pretrained one. Differences come from the fine-tuned denoiser changing the input to the
+  fixed-seed sampler.
+* **"Super-resolve ×4" nets 2× on large inputs**, because `sr_max_input_side` downscales to
+  1024 px first.
+
+Not implemented (next steps): a more conservative auto-detect (ignore the frame border,
+keep thin linear detections, skip faces, warn on speck-heavy masks) and labeling SR with
+its real output size.
