@@ -23,6 +23,7 @@ from pathlib import Path
 from restoration.config import CHECKPOINT_ROOT_ENV, DATA_ROOT_ENV, FEEDBACK_PATH_ENV
 
 LOCAL_DATA = Path("/content/aai521_data")
+LOCAL_HF_CACHE = Path("/content/hf_cache")
 DRIVE_ROOT = Path("/content/drive/MyDrive")
 
 
@@ -75,8 +76,9 @@ def setup(
     os.environ[DATA_ROOT_ENV] = str(LOCAL_DATA)
     os.environ[CHECKPOINT_ROOT_ENV] = str(ckpt)
     os.environ.setdefault(FEEDBACK_PATH_ENV, str(fb_file))
-    # Hugging Face weights also cached on Drive: ~3.5 GB downloaded once, not per session.
-    os.environ.setdefault("HF_HOME", str(base / "hf_cache"))
+    # Keep HF cache on fast local VM disk: Google Drive FUSE breaks HF cache symlinks
+    # and can serve 0-byte weight files; downloading pretrained weights takes ~35s.
+    os.environ.setdefault("HF_HOME", str(LOCAL_HF_CACHE))
 
     marker = LOCAL_DATA / ".extracted"
     if not marker.exists():

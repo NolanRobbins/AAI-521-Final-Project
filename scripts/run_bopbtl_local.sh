@@ -56,6 +56,9 @@ fi
 
 # 3. Stage 1 on CPU. Their CUDA-saved checkpoints predate torch's weights_only=True default
 #    and test.py loads them without map_location, so patch torch.load instead of their code.
+#    Also force a non-interactive matplotlib backend: Colab/Jupyter exports
+#    MPLBACKEND=module://matplotlib_inline.backend_inline, which is absent in BOPBTL_VENV.
+export MPLBACKEND=Agg
 SHIM='import functools, runpy, sys, torch
 torch.load = functools.partial(torch.load, map_location="cpu", weights_only=False)
 sys.argv = sys.argv[1:]

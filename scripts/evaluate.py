@@ -355,10 +355,14 @@ def main(argv: list[str] | None = None) -> int:
             classical = harness.evaluate_task(
                 task, items, {"classical chain": classical_chain}, device, **examples
             )
-            learned = [
-                harness.evaluate_task(task, items, {name: factory()}, device, **examples)
-                for name, factory in end_to_end_methods(device, args.inpaint_steps).items()
-            ]
+            learned = []
+            for name, factory in end_to_end_methods(device, args.inpaint_steps).items():
+                method = factory()
+                learned.append(
+                    harness.evaluate_task(task, items, {name: method}, device, **examples)
+                )
+                del method
+                free()
             frame = pd.concat([classical, *learned], ignore_index=True)
         path = harness.save(frame, out_dir, task)
         logger.info("Saved %s\n%s", path, harness.summarise(frame).round(4).to_string())

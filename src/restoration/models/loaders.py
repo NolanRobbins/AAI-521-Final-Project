@@ -56,7 +56,11 @@ def load_drunet(device: torch.device | None = None) -> nn.Module:
     from deepinv.models import DRUNet
 
     weights = _single_file(model_path("denoise_drunet"), "*.pth")
-    model = DRUNet(in_channels=3, out_channels=3, pretrained=str(weights), device="cpu")
+    # This trusted DeepInv checkpoint uses a legacy pickle format that PyTorch's
+    # weights-only unpickler cannot read reliably.
+    state_dict = torch.load(weights, map_location="cpu", weights_only=False)
+    model = DRUNet(in_channels=3, out_channels=3, pretrained=None, device="cpu")
+    model.load_state_dict(state_dict, strict=True)
     return cast(nn.Module, model.to(device or default_device()).eval())
 
 
