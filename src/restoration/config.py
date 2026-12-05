@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, HttpUrl
 
 DATA_ROOT_ENV = "AAI521_DATA_ROOT"
 CHECKPOINT_ROOT_ENV = "AAI521_CHECKPOINT_ROOT"
+FEEDBACK_PATH_ENV = "AAI521_FEEDBACK_PATH"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = PROJECT_ROOT / "configs"
 
@@ -74,6 +75,16 @@ def processed_dir() -> Path:
 def logs_dir() -> Path:
     """Directory for run logs."""
     return data_root() / "logs"
+
+
+def feedback_path() -> Path:
+    """Path to the user-testing feedback CSV.
+
+    Defaults to ``<data_root>/outputs/user_feedback.csv``. On Colab, point
+    ``$AAI521_FEEDBACK_PATH`` at Google Drive so tester submissions survive disconnects.
+    """
+    default = data_root() / "outputs" / "user_feedback.csv"
+    return Path(os.environ.get(FEEDBACK_PATH_ENV, default)).expanduser()
 
 
 class _Base(BaseModel):

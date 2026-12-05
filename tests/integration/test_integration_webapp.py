@@ -108,6 +108,20 @@ def test_feedback_is_appended_to_csv(client: Any, tmp_path: Path) -> None:
     assert lines[0].startswith("timestamp,") and len(lines) == 3
 
 
+def test_feedback_respects_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    custom_csv = tmp_path / "drive" / "user_feedback.csv"
+    monkeypatch.setenv("AAI521_DATA_ROOT", str(tmp_path / "local"))
+    monkeypatch.setenv("AAI521_FEEDBACK_PATH", str(custom_csv))
+    app = create_app(FakePipeline())
+    app.config["TESTING"] = True
+    with app.test_client() as custom_client:
+        resp = custom_client.post("/api/feedback", json={"overall": "5", "comment": "persisted"})
+        assert resp.status_code == 200
+    assert custom_csv.is_file()
+    lines = custom_csv.read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith("timestamp,") and len(lines) == 2
+
+
 def test_pipeline_runs_tasks_in_fixed_order(monkeypatch: pytest.MonkeyPatch) -> None:
     order: list[str] = []
     for name in ("denoise", "super_resolve"):
@@ -141,3 +155,21 @@ def test_detect_scratches_finds_a_thin_line() -> None:
     mask = pl.detect_scratches(img)
     assert mask[20:180, 100:102].mean() > 0.9
     assert mask.mean() < 0.1
+
+
+def test_restore_crash_returns_json_error(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_: Any, **__: Any) -> None:
+        raise RuntimeError("CUDA out of memory")
+
+    monkeypatch.setattr(client.fake, "run", boom)
+    client.application.config["PROPAGATE_EXCEPTIONS"] = False
+    resp = client.post(
+        "/api/restore",
+        data={
+            "image": (io.BytesIO(_png(np.zeros((8, 8, 3), np.uint8))), "x.png"),
+            "tasks": ["denoise"],
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 500
+    assert resp.get_json()["error"] == "RuntimeError: CUDA out of memory"

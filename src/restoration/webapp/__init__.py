@@ -24,8 +24,9 @@ from typing import Any
 import numpy as np
 from flask import Flask, jsonify, render_template, request
 from PIL import Image, UnidentifiedImageError
+from werkzeug.exceptions import InternalServerError
 
-from restoration.config import data_root
+from restoration.config import feedback_path as resolve_feedback_path
 from restoration.data import degradations as deg
 from restoration.pipeline import TASK_ORDER, PipelineConfig, RestorationPipeline
 
@@ -90,7 +91,8 @@ def create_app(pipeline: RestorationPipeline | None = None) -> Flask:
     if pipeline is not None:
         pipelines[pipeline.cfg.use_finetuned] = pipeline
     gpu_lock = threading.Lock()  # one restoration at a time on the GPU
-    feedback_path = data_root() / "outputs" / "user_feedback.csv"
+    feedback_lock = threading.Lock()  # serialise concurrent CSV appends from testers
+    feedback_path = resolve_feedback_path()
 
     def get_pipeline(finetuned: bool) -> RestorationPipeline:
         if finetuned not in pipelines:
@@ -156,17 +158,24 @@ def create_app(pipeline: RestorationPipeline | None = None) -> Flask:
         payload = request.get_json(silent=True) or {}
         row = {k: str(payload.get(k, ""))[:2000] for k in FEEDBACK_FIELDS}
         row["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        feedback_path.parent.mkdir(parents=True, exist_ok=True)
-        new = not feedback_path.is_file()
-        with feedback_path.open("a", newline="", encoding="utf-8") as fh:
-            writer = csv.DictWriter(fh, fieldnames=FEEDBACK_FIELDS)
-            if new:
-                writer.writeheader()
-            writer.writerow(row)
+        with feedback_lock:
+            feedback_path.parent.mkdir(parents=True, exist_ok=True)
+            new = not feedback_path.is_file()
+            with feedback_path.open("a", newline="", encoding="utf-8") as fh:
+                writer = csv.DictWriter(fh, fieldnames=FEEDBACK_FIELDS)
+                if new:
+                    writer.writeheader()
+                writer.writerow(row)
         return jsonify(status="saved")
 
     @app.errorhandler(413)
     def too_large(_: Exception) -> Any:
         return jsonify(error=f"File too large (max {MAX_UPLOAD_BYTES // 2**20} MB)"), 413
+
+    @app.errorhandler(InternalServerError)
+    def server_error(e: InternalServerError) -> Any:
+        # The UI parses JSON; Flask's default 500 is HTML. Traceback is still logged.
+        err = e.original_exception or e
+        return jsonify(error=f"{type(err).__name__}: {err}"), 500
 
     return app
