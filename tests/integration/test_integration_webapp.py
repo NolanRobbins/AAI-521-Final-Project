@@ -155,3 +155,21 @@ def test_detect_scratches_finds_a_thin_line() -> None:
     mask = pl.detect_scratches(img)
     assert mask[20:180, 100:102].mean() > 0.9
     assert mask.mean() < 0.1
+
+
+def test_restore_crash_returns_json_error(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_: Any, **__: Any) -> None:
+        raise RuntimeError("CUDA out of memory")
+
+    monkeypatch.setattr(client.fake, "run", boom)
+    client.application.config["PROPAGATE_EXCEPTIONS"] = False
+    resp = client.post(
+        "/api/restore",
+        data={
+            "image": (io.BytesIO(_png(np.zeros((8, 8, 3), np.uint8))), "x.png"),
+            "tasks": ["denoise"],
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 500
+    assert resp.get_json()["error"] == "RuntimeError: CUDA out of memory"

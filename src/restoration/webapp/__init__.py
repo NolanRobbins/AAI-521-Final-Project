@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 from flask import Flask, jsonify, render_template, request
 from PIL import Image, UnidentifiedImageError
+from werkzeug.exceptions import InternalServerError
 
 from restoration.config import feedback_path as resolve_feedback_path
 from restoration.data import degradations as deg
@@ -170,5 +171,11 @@ def create_app(pipeline: RestorationPipeline | None = None) -> Flask:
     @app.errorhandler(413)
     def too_large(_: Exception) -> Any:
         return jsonify(error=f"File too large (max {MAX_UPLOAD_BYTES // 2**20} MB)"), 413
+
+    @app.errorhandler(InternalServerError)
+    def server_error(e: InternalServerError) -> Any:
+        # The UI parses JSON; Flask's default 500 is HTML. Traceback is still logged.
+        err = e.original_exception or e
+        return jsonify(error=f"{type(err).__name__}: {err}"), 500
 
     return app
