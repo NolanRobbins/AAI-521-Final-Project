@@ -108,6 +108,20 @@ def test_feedback_is_appended_to_csv(client: Any, tmp_path: Path) -> None:
     assert lines[0].startswith("timestamp,") and len(lines) == 3
 
 
+def test_feedback_respects_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    custom_csv = tmp_path / "drive" / "user_feedback.csv"
+    monkeypatch.setenv("AAI521_DATA_ROOT", str(tmp_path / "local"))
+    monkeypatch.setenv("AAI521_FEEDBACK_PATH", str(custom_csv))
+    app = create_app(FakePipeline())
+    app.config["TESTING"] = True
+    with app.test_client() as custom_client:
+        resp = custom_client.post("/api/feedback", json={"overall": "5", "comment": "persisted"})
+        assert resp.status_code == 200
+    assert custom_csv.is_file()
+    lines = custom_csv.read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith("timestamp,") and len(lines) == 2
+
+
 def test_pipeline_runs_tasks_in_fixed_order(monkeypatch: pytest.MonkeyPatch) -> None:
     order: list[str] = []
     for name in ("denoise", "super_resolve"):
