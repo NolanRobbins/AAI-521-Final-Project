@@ -75,8 +75,9 @@ def setup(
     os.environ[DATA_ROOT_ENV] = str(LOCAL_DATA)
     os.environ[CHECKPOINT_ROOT_ENV] = str(ckpt)
     os.environ.setdefault(FEEDBACK_PATH_ENV, str(fb_file))
-    # Hugging Face weights also cached on Drive: ~3.5 GB downloaded once, not per session.
-    os.environ.setdefault("HF_HOME", str(base / "hf_cache"))
+    # Local disk, not Drive: the HF cache is built from symlinks, which Drive doesn't keep
+    # (weights become 79-byte stubs). Costs a re-download each session.
+    os.environ.setdefault("HF_HOME", "/content/hf_cache")
 
     marker = LOCAL_DATA / ".extracted"
     if not marker.exists():
