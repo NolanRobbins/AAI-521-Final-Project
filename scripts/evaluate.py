@@ -160,7 +160,8 @@ def inpaint_methods(device: torch.device, steps: int) -> dict[str, Callable[[], 
 
     def sd(lora: Path | None) -> Callable[[], harness.Method]:
         def make() -> harness.Method:
-            pipe = loaders.load_sd_inpaint(device, dtype=torch.float16, lora_dir=lora)
+            dtype = torch.float16 if device.type in ("cuda", "mps") else torch.float32
+            pipe = loaders.load_sd_inpaint(device, dtype=dtype, lora_dir=lora)
             return lambda s: inference.inpaint_sd(
                 pipe, s["inp"], s["mask"], steps=steps, seed=s["index"]
             )
