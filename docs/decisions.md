@@ -129,8 +129,9 @@ Smoke runs (64 train / 16 val images, 150 steps; val PSNR in dB):
 * **Dye fading.** FSA/OWI Kodachromes are warm and desaturated (median colourfulness ≈ 27
   vs 43 for DIV2K); many DOCUMERICA Ektachromes have magenta casts. Colorization targets
   get a tempered grey-world + L-stretch + 15 % chroma correction
-  (`degradations.correct_fading`), so the model does not learn to paint fading. This is
-  evaluated as an ablation.
+  (`degradations.correct_fading`), so the model does not learn to paint fading. An ablation
+  (colorization trained with vs. without target correction) was planned but not run, so
+  the effect of the correction is not measured and is left as future work.
 * **The noise estimator responds to texture** (DIV2K scores the "noisiest"), so curation
   uses per-source percentiles, not absolute thresholds.
 
