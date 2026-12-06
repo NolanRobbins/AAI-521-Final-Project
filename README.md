@@ -25,10 +25,10 @@ Photos Back to Life*.
 | Curation + leakage-safe splits | ✅ 7,163 kept → 5,731 / 716 / 716 train/val/test (`docs/decisions.md` D7, D9) |
 | Fine-tuning framework (4 tasks, resumable, Colab-ready) | ✅ `scripts/train.py`, `configs/train/*.yaml` |
 | Full fine-tuning runs | ✅ all 4 (RTX 5060 Ti); inpaint LoRA kept at step 0 (`docs/decisions.md` D11) |
-| Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py` · test results in notebook 03 |
-| BOPBtL comparison (`denoise_inpaint` task; BOPBtL in its own CPU venv) | ✅ `scripts/export_bopbtl_inputs.py`, `scripts/run_bopbtl_local.sh` (D13) · results ⏳ |
-| Restoration pipeline + Flask web app (mask brush, before/after, user feedback) | ✅ `python -m restoration.webapp` |
-| Submission notebooks | ✅ 01, 03 (executed) · 02, 04 built |
+| Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py`, `notebooks/colab_evaluate.ipynb` · full L4 test results in notebook 03 (D15) |
+| BOPBtL comparison (`denoise_inpaint` task; BOPBtL in its own CPU venv) | ✅ `scripts/export_bopbtl_inputs.py`, `scripts/run_bopbtl_local.sh` · all 6 methods (incl. fine-tuned) complete in notebook 03 (D13, D15) |
+| Restoration pipeline + Flask web app (mask brush, before/after, user feedback) | ✅ `python -m restoration.webapp` · deployed on Colab L4 via Cloudflare Quick Tunnel with pilot user testing (D16) |
+| Submission notebooks | ✅ 01, 03, 04 (executed) · 02 built · `colab_evaluate.ipynb` Colab GPU runner |
 
 ## Data
 
@@ -74,8 +74,10 @@ pre-commit install
 cp .env.example .env    # then set AAI521_DATA_ROOT
 ```
 
-**Google Colab:** mount Drive, `pip install -r requirements.txt && pip install -e .`, and
-set `os.environ["AAI521_DATA_ROOT"] = "/content/drive/MyDrive/aai521_data"`.
+**Google Colab:** `restoration.colab.setup()` mounts Google Drive, stages the dataset onto
+fast local VM disk (`/content/aai521_data`), caches Hugging Face pretrained weights on local
+VM SSD (`/content/hf_cache`, avoiding Drive FUSE symlink corruption — see `docs/decisions.md`
+D15), and persists checkpoints, evaluation CSVs, and user feedback under `MyDrive/aai521/`.
 
 ## Notebooks (submission format)
 
@@ -83,13 +85,16 @@ set `os.environ["AAI521_DATA_ROOT"] = "/content/drive/MyDrive/aai521_data"`.
 |---|---|
 | `notebooks/01_data_and_eda.ipynb` | Problem definition, data acquisition, EDA, curation, splits, degradation pipeline |
 | `notebooks/02_finetuning.ipynb` | Modeling methods (theory, losses, transfer learning) and fine-tuning curves |
-| `notebooks/03_evaluation.ipynb` | Test-set comparison: classical vs zero-shot vs fine-tuned, CIs, qualitative results; `outputs/eval/denoise_inpaint.csv` holds the BOPBtL comparison (D13) |
-| `notebooks/04_web_app.ipynb` | Integrated pipeline, Flask deployment, user testing |
+| `notebooks/03_evaluation.ipynb` | Test-set comparison: classical vs zero-shot vs fine-tuned, CIs, qualitative results, and BOPBtL comparison (D13, D15); reads Drive outputs on Colab or `data/outputs/` locally |
+| `notebooks/04_web_app.ipynb` | Integrated pipeline, Flask deployment (Cloudflare Quick Tunnel on Colab GPU), pilot user testing (D16) |
+| `notebooks/colab_evaluate.ipynb` | Dedicated Colab GPU runner for full-size `scripts/evaluate.py` + BOPBtL + `eval_results_bundle.zip` export (D15) |
 
-Every notebook starts with the same setup cell. On **Colab** it clones the repo,
-installs it, mounts Drive, and stages `MyDrive/aai521/aai521_dataset.tar` onto the
-VM's local disk. Checkpoints go to `MyDrive/aai521/checkpoints`. Create the archive
-once with `python scripts/pack_dataset.py` (4.7 GB) and upload it to `MyDrive/aai521/`.
+Every notebook works on **Google Colab** (both Colab Web and VS Code's Google Colab extension)
+or locally. On Colab, `colab.setup()` mounts Drive, stages `MyDrive/aai521/aai521_dataset.tar`
+onto `/content/aai521_data` (or downloads by Drive file ID in `colab_evaluate.ipynb`), caches
+HF pretrained models in `/content/hf_cache`, and persists checkpoints and outputs under
+`MyDrive/aai521/`. Create the archive once with `python scripts/pack_dataset.py` (4.7 GB) and
+upload it to `MyDrive/aai521/`.
 
 ## Usage
 
@@ -137,9 +142,9 @@ src/restoration/
   evaluation/       metrics.py, baselines.py, harness.py (bootstrap CIs), plotting.py
   pipeline.py       denoise -> inpaint -> colorize -> super-resolve
   webapp/           Flask app + single-page UI
-  colab.py          Drive mount + dataset staging
+  colab.py          Drive mount, local SSD HF cache, dataset staging
   utils/            logging, seeding, HTTP (retries, rate limiting, atomic writes)
-notebooks/          submission notebooks 01-04
+notebooks/          submission notebooks 01-04 + colab_evaluate.ipynb GPU runner
 tests/              unit + integration (pytest + hypothesis), no GPU needed
 ```
 
