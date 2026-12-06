@@ -129,8 +129,9 @@ Smoke runs (64 train / 16 val images, 150 steps; val PSNR in dB):
 * **Dye fading.** FSA/OWI Kodachromes are warm and desaturated (median colourfulness ≈ 27
   vs 43 for DIV2K); many DOCUMERICA Ektachromes have magenta casts. Colorization targets
   get a tempered grey-world + L-stretch + 15 % chroma correction
-  (`degradations.correct_fading`), so the model does not learn to paint fading. This is
-  evaluated as an ablation.
+  (`degradations.correct_fading`), so the model does not learn to paint fading. An ablation
+  (colorization trained with vs. without target correction) was planned but not run, so
+  the effect of the correction is not measured and is left as future work.
 * **The noise estimator responds to texture** (DIV2K scores the "noisiest"), so curation
   uses per-source percentiles, not absolute thresholds.
 
@@ -233,15 +234,17 @@ s/image including model load), so Colab is unnecessary.
 * **Fine-tuned rows** appear only when both the denoise and inpaint checkpoints exist (a
   half fine-tuned row would be mislabelled).
 
-**Zero-shot results (interim; fine-tuned rows pending).** First 100 test images, seed 521.
-These rows are final; the fine-tuned rows will be added beside them. Mean ± std over
-images; 2 h 24 min on MPS for the two SD rows.
+**Results.** First 100 test images, seed 521. Mean ± std over images. Zero-shot rows
+from 2026-11-25; fine-tuned rows added 2026-12-01 with `evaluate.py --methods fine-tuned`
+(the zero-shot rows were kept byte-identical). Each pair of SD rows takes ≈ 2.4 h on MPS.
 
 | Method | PSNR | SSIM | LPIPS ↓ | hole PSNR | s/image |
 |---|---|---|---|---|---|
 | classical (NLM → Telea), GT mask | 26.45 ± 5.13 | 0.711 | 0.443 | 21.82 | 0.17 (MPS) |
 | ours zero-shot, GT mask | 28.25 ± 5.85 | 0.786 | 0.270 | 21.70 | 42.3 (MPS) |
+| ours fine-tuned, GT mask | 29.33 ± 6.22 | 0.840 | 0.244 | 22.11 | 43.6 (MPS) |
 | ours zero-shot, auto mask | 18.53 ± 7.11 | 0.731 | 0.430 | 8.40 | 44.1 (MPS) |
+| ours fine-tuned, auto mask | 18.95 ± 7.32 | 0.775 | 0.420 | 8.63 | 45.8 (MPS) |
 | BOPBtL | 17.29 ± 5.81 | 0.658 | 0.456 | 8.91 | ≈ 2.7 (CPU, offline) |
 
 By `mask_type` (PSNR / LPIPS ↓; 50 images each):
@@ -249,8 +252,10 @@ By `mask_type` (PSNR / LPIPS ↓; 50 images each):
 | Method | procedural | NVIDIA |
 |---|---|---|
 | classical, GT mask | 29.60 / 0.381 | 23.30 / 0.504 |
-| ours, GT mask | 31.85 / 0.223 | 24.66 / 0.317 |
-| ours, auto mask | 23.76 / 0.344 | 13.30 / 0.516 |
+| ours zero-shot, GT mask | 31.85 / 0.223 | 24.66 / 0.317 |
+| ours fine-tuned, GT mask | 33.11 / 0.203 | 25.56 / 0.285 |
+| ours zero-shot, auto mask | 23.76 / 0.344 | 13.30 / 0.516 |
+| ours fine-tuned, auto mask | 24.21 / 0.338 | 13.70 / 0.502 |
 | BOPBtL | 21.75 / 0.367 | 12.83 / 0.544 |
 
 Ours (auto mask) − BOPBtL, paired bootstrap (5,000 resamples, 95% CI): PSNR +1.24 dB
@@ -269,8 +274,30 @@ scratches on 3 of 4 images (recall 0.59–0.84, 0 on the fourth) against 0.27–
 `detect_scratches`, so this bottleneck should survive it. Report this task **per
 `mask_type`**.
 
-The overall comparison (fine-tuned ours vs BOPBtL, and where any margin comes from) was
-completed on Colab L4 GPU with the fine-tuned checkpoints; see **D15** below.
+**Fine-tuned rows.** The inpainting LoRA is the step-0 adapter, identical to pretrained SD
+(D11), so `fine-tuned` differs from `zero-shot` **only through the fine-tuned SCUNet**.
+With auto masks the denoiser also changes what `detect_scratches` sees, which is why hole
+PSNR moves too. Paired bootstrap, 5,000 resamples, 95 % CI:
+
+* **Fine-tuned − zero-shot, GT mask:** PSNR +1.08 dB [0.78, 1.40] (88/100 images), SSIM
+  +0.054, LPIPS −0.026 [−0.039, −0.014]. This is close to the +1.46 dB the denoiser gains
+  on its own task (D11), so the gain survives the inpainting stage.
+* **Fine-tuned − zero-shot, auto mask:** PSNR +0.42 dB [0.29, 0.56], SSIM +0.044, LPIPS
+  −0.010 [−0.017, −0.003]. Smaller, because undetected damage dominates the error.
+* **Ours fine-tuned (auto mask) − BOPBtL:** PSNR +1.66 dB [1.03, 2.43], better on 82/100;
+  SSIM +0.118 [0.104, 0.131], 99/100; LPIPS −0.036 [−0.050, −0.021], 73/100. Hole PSNR
+  −0.28 dB [−1.08, 0.57], not significant (zero-shot was −0.51).
+* **By mask type.** NVIDIA: ours wins on every metric, hole PSNR included (+0.53 dB
+  [0.08, 1.00]). Procedural: ours wins on PSNR, SSIM and LPIPS, but BOPBtL is ahead
+  inside the holes on 31/50 images (−1.10 dB [−2.53, 0.60], n.s.), consistent with its
+  better thin-scratch detector.
+
+So fine-tuning widened our margin over BOPBtL on every whole-image metric (PSNR +1.24 dB
+zero-shot → +1.66 dB, the difference being the fine-tuned SCUNet's +0.42 dB). The margin
+is earned outside the holes, by cleaner grain removal on the intact image, not by
+detection, which is still BOPBtL's advantage on thin scratches. Both still leave most
+damage in place without a GT mask. (See **D16** for the independent Colab L4 GPU replication
+and per-image CSVs in `results/eval/`.)
 
 **Handoff.** One person (Sean, on the Mac) runs the whole chain: export, then BOPBtL, then
 `evaluate.py`, all with the same `--limit`/`--inpaint-limit` and `--seed`, so the loader's
@@ -316,21 +343,61 @@ and showed a single wrong parent (Swin2SR), while the repo is four independent f
 The card's table links each base model instead (`upload_checkpoints.py --card-only`
 updates just the card).
 
-## D15 — Full-size Colab GPU evaluation runner, compatibility fixes & final BOPBtL comparison (2026-12-05)
+## D15 — User testing and the fixes it produced (2026-12-05)
+
+**Problem.** We had no outside testers before the deadline, and the first real-world input
+(a phone photo of a family print) crashed the app on Colab with "Unexpected token '<',
+"<!doctype "... is not valid JSON".
+
+**Decision.** One team member (Sean) ran a single-rater evaluation: 6 photos (3 LoC
+FSA/OWI B&W negatives, 3 family photos), each restored with fine-tuned and with pretrained
+weights using the same tasks, mask and prompt, 12 runs rated 1–5 through the in-app form.
+The rater knew which weights were used, so the results surface usability problems rather
+than measuring user preference. Ratings: `results/user_testing/user_feedback.csv`,
+summarized in notebook 04 cell 8.
+
+Shipped fixes (PR #6):
+
+* **Restore errors return JSON** (`@app.errorhandler(InternalServerError)` in
+  `src/restoration/webapp/__init__.py`), so the UI shows the real exception. An
+  integration test covers it.
+* **The Hugging Face cache moved from Drive to Colab local disk** (`/content/hf_cache`) in
+  `src/restoration/colab.py`. Drive does not keep the cache's symlinks, so weights resolved
+  to 79-byte stubs, which caused the crash.
+
+Findings (overall 2.92 ± 1.08; fine-tuned 3.17 vs. pretrained 2.67 over six paired
+photos):
+
+* **Auto-detect is the main failure on real photos.** It flags highlights, eye
+  catchlights, teeth and film sprocket holes, and inpainting those distorts faces (the
+  group portrait was rated 1 with either weights). Hand-painted masks rated 4–5.
+* **Colorization preference is split.** Fine-tuned is muted/warm, pretrained is vivid with
+  magenta/red-orange casts. Neither recovers factual color.
+* **Inpainting differences between weight sets are not due to the LoRA.** The deployed
+  adapter is the zero-initialized step-0 checkpoint (D11), so the fused model equals the
+  pretrained one. Differences come from the fine-tuned denoiser changing the input to the
+  fixed-seed sampler.
+* **"Super-resolve ×4" nets 2× on large inputs**, because `sr_max_input_side` downscales to
+  1024 px first.
+
+Not implemented (next steps): a more conservative auto-detect (ignore the frame border,
+keep thin linear detections, skip faces, warn on speck-heavy masks) and labeling SR with
+its real output size.
+
+## D16 — Full-size Colab GPU evaluation runner, compatibility fixes & Colab L4 replication (2026-12-05)
 
 **Runner separation.** Full-size evaluation (`--limit 200 --inpaint-limit 100 --inpaint-steps 30 --examples 8`,
-seed 521) was moved into a dedicated runner notebook (`notebooks/colab_evaluate.ipynb`) so
-`notebooks/03_evaluation.ipynb` stays strictly a reporting notebook. `03_evaluation.ipynb`
-now auto-detects Colab (`importlib.util.find_spec("google.colab")`) and reads directly from
-`MyDrive/aai521/outputs/{eval,bopbtl}` on Colab or `$AAI521_DATA_ROOT/outputs/` locally.
+seed 521) was added as a dedicated Colab GPU runner notebook (`notebooks/colab_evaluate.ipynb`)
+so `notebooks/03_evaluation.ipynb` stays strictly a reporting notebook.
 
 **Colab runtime fixes (PyTorch 2.14.1+cu130, Python 3.13, NVIDIA L4 24 GB via VS Code Colab):**
 
-* **`HF_HOME` on local VM SSD (`/content/hf_cache`), not Google Drive FUSE** (`src/restoration/colab.py`).
-  `huggingface_hub`'s cache uses POSIX symlinks (`snapshots/<rev>/... -> ../../blobs/<sha>`).
-  Google Drive FUSE corrupted/zeroed cached snapshots between cells (`deepinv/drunet` logged
-  `124.5 MB` on download and `0.0 MB` 4 minutes later, triggering `IndexError: pop from empty list`
-  in `torch._weights_only_unpickler`). Moving `HF_HOME` to `/content/hf_cache` fixed this;
+* **`HF_HOME` on local VM SSD (`/content/hf_cache`), not Google Drive FUSE** (`src/restoration/colab.py`,
+  confirming D15). `huggingface_hub`'s cache uses POSIX symlinks
+  (`snapshots/<rev>/... -> ../../blobs/<sha>`). Google Drive FUSE corrupted/zeroed cached
+  snapshots between cells (`deepinv/drunet` logged `124.5 MB` on download and `0.0 MB`
+  4 minutes later, triggering `IndexError: pop from empty list` in
+  `torch._weights_only_unpickler`). Moving `HF_HOME` to `/content/hf_cache` fixed this;
   downloading all 7 pretrained models (~3.5 GB) takes ~30–35 s on Colab. Fine-tuned checkpoints
   (`MyDrive/aai521/checkpoints/`, plain files via `local_dir`) and evaluation outputs stay on Drive.
 * **DRUNet legacy checkpoint loader** (`src/restoration/models/loaders.py`,
@@ -362,8 +429,8 @@ all 6 per-image CSVs committed in `results/eval/*.csv`, and CSVs + 8 qualitative
 | Inpaint (100) | SD 1.5 LPIPS 0.079 → 0.079 (step-0 LoRA kept; Big-LaMa 0.039, Telea 0.077) | 0.000 [0.000, 0.000] | 1.49 |
 | End-to-end (100) | Pipeline PSNR 15.49 → **18.60 dB** (LPIPS 0.625 → 0.485; classical 17.73 / 0.717) | +3.11 [+2.71, +3.52] dB | 1.97 |
 
-**Completed `denoise_inpaint` vs BOPBtL results** (100 test images, seed 521, Colab L4;
-2,000-resample paired bootstrap 95% CIs from `notebooks/03_evaluation.ipynb`):
+**Colab L4 `denoise_inpaint` vs BOPBtL results** (100 test images, seed 521, Colab L4;
+2,000-resample paired bootstrap 95% CIs from `results/eval/denoise_inpaint.csv`):
 
 | Method | PSNR (dB) | SSIM | LPIPS ↓ | Hole PSNR (dB) | s/img (L4) |
 |---|---:|---:|---:|---:|---:|
@@ -371,7 +438,7 @@ all 6 per-image CSVs committed in `results/eval/*.csv`, and CSVs + 8 qualitative
 | ours zero-shot (GT mask) | 28.34 ± 6.07 | 0.7942 | 0.2816 | 21.84 | 1.59 |
 | **ours fine-tuned (GT mask)** | **29.68 ± 6.53** | **0.8460** | **0.2485** | **22.52** | 1.59 |
 | ours zero-shot (auto mask) | 18.48 ± 6.83 | 0.7390 | 0.4425 | 8.23 | 1.55 |
-| **ours fine-tuned (auto mask)** | **18.81 ± 6.94** | **0.7806** | **0.4322** | 8.25 | 1.63 |
+| **ours fine-tuned (auto mask)** | **18.81 ± 6.94** | **0.7806** | **0.4322** | **8.25** | 1.63 |
 | BOPBtL (Wan et al., 2020) | 17.07 ± 5.63 | 0.6542 | 0.4715 | 8.63 | ~6.0 (Colab CPU, offline) |
 
 * **Fine-tuning effect on `denoise_inpaint`:** With GT masks, fine-tuning significantly improves
@@ -380,21 +447,21 @@ all 6 per-image CSVs committed in `results/eval/*.csv`, and CSVs + 8 qualitative
   `[+0.35, +1.01]`). With auto masks, fine-tuning also improves all whole-image metrics
   (PSNR **+0.33 dB** `[+0.20, +0.46]`, SSIM **+0.0416** `[+0.0308, +0.0521]`, LPIPS
   **−0.0102** `[−0.0165, −0.0037]`) while hole PSNR is unchanged (`+0.02 dB` `[−0.20, +0.20]`),
-  confirming D13's prediction that `detect_scratches` recall — not denoising — bottlenecks
+  confirming D13's finding that `detect_scratches` recall — not denoising — bottlenecks
   auto-mask hole recovery.
 * **Fine-tuned ours (auto mask) vs BOPBtL:** Fine-tuning widens our lead over BOPBtL across
   all whole-image metrics: **PSNR +1.73 dB** `[+1.12, +2.40]`, **SSIM +0.1264**
   `[+0.1118, +0.1410]`, **LPIPS −0.0392** `[−0.0543, −0.0228]`. Inside-hole PSNR difference
   (`−0.39 dB` `[−1.13, +0.41]`) is not statistically distinguishable from zero.
 
-## D16 — Public Colab GPU web-app deployment & pilot user testing (2026-12-05)
+## D17 — Public Colab GPU web-app deployment & external pilot user testing (2026-12-05)
 
 **Deployment.** `notebooks/04_web_app.ipynb` runs the Flask web app (`restoration.webapp`) on
 a Colab Pro L4 GPU directly from VS Code's Google Colab extension (with no local CUDA GPU
 required). Key deployment updates:
 
 * Detect Colab via `importlib.util.find_spec("google.colab") is not None` (reliable in both
-  VS Code Colab and Colab Web), force `HF_HOME=/content/hf_cache` (D15), and pass
+  VS Code Colab and Colab Web), force `HF_HOME=/content/hf_cache` (D15/D16), and pass
   `require_dataset=False` so inference uses only HF pretrained + fine-tuned checkpoints.
 * Expose port 5000 publicly via **Cloudflare Quick Tunnel** (`cloudflared`, `SHARE_PUBLIC = True`),
   redirecting `cloudflared` output to `/tmp/cloudflared.log` rather than an unread `PIPE` so
@@ -402,9 +469,10 @@ required). Key deployment updates:
 * Persist ratings directly to `MyDrive/aai521/outputs/user_feedback.csv` via
   `$AAI521_FEEDBACK_PATH` so tester submissions survive Colab disconnects.
 
-**Pilot user-testing results** (7 submissions recorded in `results/user_feedback.csv` on
-2026-12-05 via the public tunnel, 1–5 Likert scale; note rows 6–7 have identical
-ratings/comments 1 s apart, indicating a likely double-click submission):
+**External pilot user-testing results** (7 submissions recorded in `results/user_feedback.csv` on
+2026-12-05 via the public tunnel, 1–5 Likert scale; complements Sean's paired evaluation in D15;
+note rows 6–7 have identical ratings/comments 1 s apart, indicating a likely double-click
+submission):
 
 | Metric | Responses (`n`) | Mean | Std |
 |---|---:|---:|---:|
@@ -414,18 +482,18 @@ ratings/comments 1 s apart, indicating a likely double-click submission):
 | Colorize | 5 | **2.60** | 1.52 |
 | Inpaint | 3 | **2.00** | 0.00 |
 
-* **Qualitative alignment with quantitative metrics:**
+* **Qualitative alignment with quantitative metrics and D15:**
   * **Denoising (4.50/5)** was the highest-rated stage, consistent with fine-tuned SCUNet's
-    strong test-set PSNR/SSIM gains (D11/D15).
+    strong test-set PSNR/SSIM gains (D11/D16).
   * **Colorization (2.60/5, high variance)** drew split reactions: strong on clean B&W photos,
     but testers reported washed-out/bleached tones or minimal color added on some images,
-    echoing the faded-archival-target trade-off identified in D6/D9.
+    echoing the faded-archival-target trade-off identified in D6/D9/D15.
   * **Super-resolution (3.00/5)** produced high visual quality, though one tester noted the
-    output did not appear 4× larger — expected because `PipelineConfig.sr_max_input_side = 1024`
-    caps pre-upscale input size and the UI comparison slider renders before/after at equal width.
+    output did not appear 4× larger — echoing D15 (`PipelineConfig.sr_max_input_side = 1024`
+    caps pre-upscale input size and the UI comparison slider renders before/after at equal width).
   * **Inpainting (2.00/5)** was rated lowest, with feedback that SD 1.5 hallucinated minor
-    artifacts where the main subject was sitting — matching D11's negative LoRA result and D13's
-    auto-mask finding.
+    artifacts where the main subject was sitting — matching D11's negative LoRA result and
+    D13/D15's auto-mask finding.
   * **UX observations:** Cold-start latency on the first request was noticed ("took a long time
     to see results") while warm requests were "quick", and rapid double-clicking logged a
     duplicate feedback row 1 s apart — motivating button-disable debouncing and a model-loading
