@@ -351,8 +351,8 @@ now auto-detects Colab (`importlib.util.find_spec("google.colab")`) and reads di
   (`MediaIoBaseDownload`) when not already mounted under `MyDrive/aai521/`.
 
 **Full-size Colab L4 evaluation verification** (HF checkpoints rev `cef1c87`, seed 521;
-all 6 CSVs + 8 qualitative examples/task + 100 BOPBtL PNGs bundled into
-`MyDrive/aai521/outputs/eval_results_bundle.zip`, 163.8 MB):
+all 6 per-image CSVs committed in `results/eval/*.csv`, and CSVs + 8 qualitative examples/task
++ 100 BOPBtL PNGs bundled in `MyDrive/aai521/outputs/eval_results_bundle.zip`, 163.8 MB):
 
 | Task (n images) | Primary comparison (zero-shot → fine-tuned) | Paired Δ [95% CI] | L4 speed (s/img) |
 |---|---|---|---|
@@ -402,9 +402,9 @@ required). Key deployment updates:
 * Persist ratings directly to `MyDrive/aai521/outputs/user_feedback.csv` via
   `$AAI521_FEEDBACK_PATH` so tester submissions survive Colab disconnects.
 
-**Pilot user-testing results** (7 submissions logged on 2026-12-05 via the public tunnel,
-1–5 Likert scale; note rows 5–6 have identical ratings/comments 1 s apart, indicating a likely
-double-click submission):
+**Pilot user-testing results** (7 submissions recorded in `results/user_feedback.csv` on
+2026-12-05 via the public tunnel, 1–5 Likert scale; note rows 6–7 have identical
+ratings/comments 1 s apart, indicating a likely double-click submission):
 
 | Metric | Responses (`n`) | Mean | Std |
 |---|---:|---:|---:|
@@ -420,9 +420,13 @@ double-click submission):
   * **Colorization (2.60/5, high variance)** drew split reactions: strong on clean B&W photos,
     but testers reported washed-out/bleached tones or minimal color added on some images,
     echoing the faded-archival-target trade-off identified in D6/D9.
+  * **Super-resolution (3.00/5)** produced high visual quality, though one tester noted the
+    output did not appear 4× larger — expected because `PipelineConfig.sr_max_input_side = 1024`
+    caps pre-upscale input size and the UI comparison slider renders before/after at equal width.
   * **Inpainting (2.00/5)** was rated lowest, with feedback that SD 1.5 hallucinated minor
-    artifacts outside clean damage boundaries — matching D11's negative LoRA result and D13's
+    artifacts where the main subject was sitting — matching D11's negative LoRA result and D13's
     auto-mask finding.
   * **UX observations:** Cold-start latency on the first request was noticed ("took a long time
-    to see results") and rapid double-clicking logged a duplicate feedback row 1 s apart —
-    motivating button-disable debouncing and a model-loading status indicator as next UI steps.
+    to see results") while warm requests were "quick", and rapid double-clicking logged a
+    duplicate feedback row 1 s apart — motivating button-disable debouncing and a model-loading
+    status indicator as next UI steps.

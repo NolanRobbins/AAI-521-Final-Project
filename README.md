@@ -25,9 +25,9 @@ Photos Back to Life*.
 | Curation + leakage-safe splits | ✅ 7,163 kept → 5,731 / 716 / 716 train/val/test (`docs/decisions.md` D7, D9) |
 | Fine-tuning framework (4 tasks, resumable, Colab-ready) | ✅ `scripts/train.py`, `configs/train/*.yaml` |
 | Full fine-tuning runs | ✅ all 4 (RTX 5060 Ti); inpaint LoRA kept at step 0 (`docs/decisions.md` D11) |
-| Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py`, `notebooks/colab_evaluate.ipynb` · full L4 test results in notebook 03 (D15) |
-| BOPBtL comparison (`denoise_inpaint` task; BOPBtL in its own CPU venv) | ✅ `scripts/export_bopbtl_inputs.py`, `scripts/run_bopbtl_local.sh` · all 6 methods (incl. fine-tuned) complete in notebook 03 (D13, D15) |
-| Restoration pipeline + Flask web app (mask brush, before/after, user feedback) | ✅ `python -m restoration.webapp` · deployed on Colab L4 via Cloudflare Quick Tunnel with pilot user testing (D16) |
+| Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py`, `notebooks/colab_evaluate.ipynb` · full L4 CSVs in `results/eval/` & notebook 03 (D15) |
+| BOPBtL comparison (`denoise_inpaint` task; BOPBtL in its own CPU venv) | ✅ `scripts/export_bopbtl_inputs.py`, `scripts/run_bopbtl_local.sh` · all 6 methods in `results/eval/denoise_inpaint.csv` & notebook 03 (D13, D15) |
+| Restoration pipeline + Flask web app (mask brush, before/after, user feedback) | ✅ `python -m restoration.webapp` · deployed on Colab L4 via Cloudflare Quick Tunnel; pilot feedback in `results/user_feedback.csv` (D16) |
 | Submission notebooks | ✅ 01, 03, 04 (executed) · 02 built · `colab_evaluate.ipynb` Colab GPU runner |
 
 ## Data
@@ -145,6 +145,7 @@ src/restoration/
   colab.py          Drive mount, local SSD HF cache, dataset staging
   utils/            logging, seeding, HTTP (retries, rate limiting, atomic writes)
 notebooks/          submission notebooks 01-04 + colab_evaluate.ipynb GPU runner
+results/            tracked full-size eval CSVs (results/eval/*.csv) and pilot user feedback (results/user_feedback.csv)
 tests/              unit + integration (pytest + hypothesis), no GPU needed
 ```
 
