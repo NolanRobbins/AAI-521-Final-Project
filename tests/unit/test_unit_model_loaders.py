@@ -13,9 +13,7 @@ from torch import nn
 from restoration.models import loaders
 
 
-def test_load_drunet_reads_legacy_checkpoint_explicitly(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
+def test_load_drunet_reads_legacy_checkpoint_explicitly(tmp_path: Path, monkeypatch: Any) -> None:
     weights = tmp_path / "drunet.pth"
     weights.touch()
     state_dict = {"weight": torch.tensor([1.0])}
@@ -34,9 +32,7 @@ def test_load_drunet_reads_legacy_checkpoint_explicitly(
             super().__init__()
             self.loaded_state: dict[str, torch.Tensor] | None = None
 
-        def load_state_dict(
-            self, state: dict[str, torch.Tensor], *, strict: bool
-        ) -> None:
+        def load_state_dict(self, state: dict[str, torch.Tensor], *, strict: bool) -> None:
             loaded["strict"] = strict
             self.loaded_state = state
 

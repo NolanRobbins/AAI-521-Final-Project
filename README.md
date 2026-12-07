@@ -25,10 +25,10 @@ Photos Back to Life*.
 | Curation + leakage-safe splits | ✅ 7,163 kept → 5,731 / 716 / 716 train/val/test (`docs/decisions.md` D7, D9) |
 | Fine-tuning framework (4 tasks, resumable, Colab-ready) | ✅ `scripts/train.py`, `configs/train/*.yaml` |
 | Full fine-tuning runs | ✅ all 4 (RTX 5060 Ti); inpaint LoRA kept at step 0 (`docs/decisions.md` D11) |
-| Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py`, `notebooks/colab_evaluate.ipynb` · full L4 CSVs in `results/eval/` & notebook 03 (D16) |
-| BOPBtL comparison (`denoise_inpaint` task; BOPBtL in its own CPU venv) | ✅ `scripts/export_bopbtl_inputs.py`, `scripts/run_bopbtl_local.sh` · all 6 methods in `results/eval/denoise_inpaint.csv` & notebook 03 (D13, D16) |
+| Evaluation harness (baselines vs zero-shot vs fine-tuned, bootstrap CIs) | ✅ `scripts/evaluate.py`, `notebooks/colab_evaluate.ipynb` · notebook 03 (original run, D11) · Colab L4 replication CSVs in `results/eval/` (D16) |
+| BOPBtL comparison (`denoise_inpaint` task; BOPBtL in its own CPU venv) | ✅ `scripts/export_bopbtl_inputs.py`, `scripts/run_bopbtl_local.sh` · all 6 methods in notebook 03 (original run) and `results/eval/denoise_inpaint.csv` (L4 replication, D13, D16) |
 | Restoration pipeline + Flask web app (mask brush, before/after, user feedback) | ✅ `python -m restoration.webapp` · deployed on Colab L4 via Cloudflare Quick Tunnel; pilot feedback in `results/user_feedback.csv` & `results/user_testing/user_feedback.csv` (D15, D17) |
-| Submission notebooks | ✅ 01, 03, 04 (executed) · 02 built · `colab_evaluate.ipynb` Colab GPU runner |
+| Submission notebooks | ✅ 01, 02, 03 (executed) · 04 (executed on Colab: app session + feedback summary) · `colab_evaluate.ipynb` Colab GPU runner |
 
 ## Data
 
@@ -85,7 +85,7 @@ D15/D16), and persists checkpoints, evaluation CSVs, and user feedback under `My
 |---|---|
 | `notebooks/01_data_and_eda.ipynb` | Problem definition, data acquisition, EDA, curation, splits, degradation pipeline |
 | `notebooks/02_finetuning.ipynb` | Modeling methods (theory, losses, transfer learning) and fine-tuning curves |
-| `notebooks/03_evaluation.ipynb` | Test-set comparison: classical vs zero-shot vs fine-tuned, CIs, qualitative results, real-damage review, and BOPBtL comparison (D13, D16) |
+| `notebooks/03_evaluation.ipynb` | Test-set comparison: classical vs zero-shot vs fine-tuned, CIs, real-damage review, and BOPBtL comparison. Outputs are from the original run (D11, D13); the Colab L4 replication is in `results/eval/` (D16) |
 | `notebooks/04_web_app.ipynb` | Integrated pipeline, Flask deployment (Cloudflare Quick Tunnel on Colab GPU), pilot user testing (D15, D17) |
 | `notebooks/colab_evaluate.ipynb` | Dedicated Colab GPU runner for full-size `scripts/evaluate.py` + BOPBtL + `eval_results_bundle.zip` export (D16) |
 

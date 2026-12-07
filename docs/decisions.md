@@ -390,6 +390,18 @@ its real output size.
 seed 521) was added as a dedicated Colab GPU runner notebook (`notebooks/colab_evaluate.ipynb`)
 so `notebooks/03_evaluation.ipynb` stays strictly a reporting notebook.
 
+**Two result sets.** The outputs saved in `notebooks/03_evaluation.ipynb` are the original
+evaluation (the D11 numbers; notebook executed 2026-12-02). The per-image CSVs in
+`results/eval/` and the tables below are this Colab L4 replication. The headline conclusions
+agree: fine-tuning improves denoising, super-resolution, colorization and the end-to-end
+pipeline, inpainting stays at the step-0 LoRA, and our fine-tuned denoise + inpaint beats
+BOPBtL on whole-image PSNR and SSIM. Means differ slightly (e.g. fine-tuned SCUNet 35.64 vs
+36.04 dB). Likely causes are different hardware and library versions, and the Colab dataset
+tar holding 5,721 / 714 / 714 images versus the 5,731 / 716 / 716 split in D9, so the test
+images may not be identical. Notebook 03 was deliberately not re-executed: its §5.7
+real-damage section depends on data that exists only on the machine that ran it. Cite one
+set consistently: notebook 03 for figures and discussion, `results/eval/` for L4 numbers.
+
 **Colab runtime fixes (PyTorch 2.14.1+cu130, Python 3.13, NVIDIA L4 24 GB via VS Code Colab):**
 
 * **`HF_HOME` on local VM SSD (`/content/hf_cache`), not Google Drive FUSE** (`src/restoration/colab.py`,
